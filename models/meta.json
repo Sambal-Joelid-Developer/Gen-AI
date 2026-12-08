@@ -1,0 +1,208 @@
+{
+  "versi_model": "v2",
+  "tanggal_latih": "2026-12-03",
+  "cabang_didukung": [
+    "Cervino"
+  ],
+  "komoditas_dikeluarkan": [
+    "the_tawar",
+    "badak"
+  ],
+  "fallback_komoditas_dikeluarkan": "tidak dimodelkan; prediksi memakai kolom roll_med_28 (median 28 hari)",
+  "target": "pemakaian stok harian per komoditas (1 hari ke depan)",
+  "label_latih": "y_latih (y dengan lonjakan di-cap kausal); evaluasi terhadap y asli",
+  "model_terbaik": "Ensemble LightGBM tuning+RF+ET+median28 | E2 (asli)",
+  "keputusan": "model",
+  "dipilih_lewat": "validasi silang berbasis tanggal pada data latih Jun-Sep",
+  "mae_validasi_silang": {
+    "Ensemble LightGBM tuning+RF+ET+median28": 4.786,
+    "Ensemble RF+ET+median28": 4.793,
+    "ExtraTrees": 4.793,
+    "[baseline] rata2 28 hari": 4.802,
+    "[baseline] median 28 hari": 4.826,
+    "LightGBM tuning": 4.866,
+    "LightGBM": 4.964,
+    "Random Forest": 5.042
+  },
+  "komponen_model": [
+    "forecast_model_v2_1_lgb.joblib",
+    "forecast_model_v2_2_rf.joblib",
+    "forecast_model_v2_3_et.joblib"
+  ],
+  "baseline_dalam_ensemble": "roll_med_28",
+  "cara_prediksi": "rata-rata prediksi komponen (dan kolom baseline bila ada), bobot sama",
+  "model_kuantil_stok_pengaman": {
+    "0.8": "forecast_model_q80_v2.joblib",
+    "0.9": "forecast_model_q90_v2.joblib"
+  },
+  "baseline_cadangan": {
+    "nama": "rata2 28 hari",
+    "kolom": "roll_mean_28"
+  },
+  "fitur": [
+    "dayofweek",
+    "is_weekend",
+    "day_of_month",
+    "week_of_month",
+    "is_awal_bulan",
+    "is_akhir_bulan",
+    "dow_sin",
+    "dow_cos",
+    "t_index",
+    "is_libur_nasional",
+    "is_h_min1_libur",
+    "lag_1",
+    "lag_2",
+    "lag_3",
+    "lag_7",
+    "lag_14",
+    "lag_21",
+    "lag_28",
+    "roll_mean_7",
+    "roll_std_7",
+    "roll_mean_14",
+    "roll_std_14",
+    "roll_mean_28",
+    "roll_med_7",
+    "roll_max_7",
+    "roll_med_28",
+    "same_dow_mean_4w",
+    "zero_share_14",
+    "tot_lag_1",
+    "tot_lag_7",
+    "tot_roll_7",
+    "tot_roll_28",
+    "npel_lag_1",
+    "npel_roll_7",
+    "lag1_synthetic",
+    "lag7_synthetic",
+    "win7_has_synthetic",
+    "win28_syn_share",
+    "win7_has_spike",
+    "item_id",
+    "harga"
+  ],
+  "kelompok_fitur": {
+    "kalender": [
+      "dayofweek",
+      "is_weekend",
+      "day_of_month",
+      "week_of_month",
+      "is_awal_bulan",
+      "is_akhir_bulan",
+      "dow_sin",
+      "dow_cos",
+      "t_index",
+      "is_libur_nasional",
+      "is_h_min1_libur"
+    ],
+    "lag": [
+      "lag_1",
+      "lag_2",
+      "lag_3",
+      "lag_7",
+      "lag_14",
+      "lag_21",
+      "lag_28"
+    ],
+    "rolling": [
+      "roll_mean_7",
+      "roll_std_7",
+      "roll_mean_14",
+      "roll_std_14",
+      "roll_mean_28",
+      "roll_med_7",
+      "roll_max_7",
+      "roll_med_28",
+      "same_dow_mean_4w",
+      "zero_share_14"
+    ],
+    "konteks": [
+      "tot_lag_1",
+      "tot_lag_7",
+      "tot_roll_7",
+      "tot_roll_28",
+      "npel_lag_1",
+      "npel_roll_7"
+    ],
+    "penanda": [
+      "lag1_synthetic",
+      "lag7_synthetic",
+      "win7_has_synthetic",
+      "win28_syn_share",
+      "win7_has_spike"
+    ],
+    "item": [
+      "item_id",
+      "harga"
+    ]
+  },
+  "sumber_data_latih": "rekap Cervino Jun-Okt 2026 (asli) + hari sintetis berlabel bila E3",
+  "data_uji": "Oktober 2026 asli (is_synthetic == 0)",
+  "hasil_uji": [
+    {
+      "skenario": "A. semua uji asli",
+      "n": 839,
+      "MAE model": 5.085,
+      "MAE baseline": 5.187,
+      "WAPE model": 0.259,
+      "WAPE baseline": 0.264,
+      "bias model": -0.334
+    },
+    {
+      "skenario": "B. tanpa 17 Okt",
+      "n": 811,
+      "MAE model": 4.739,
+      "MAE baseline": 4.855,
+      "WAPE model": 0.247,
+      "WAPE baseline": 0.253,
+      "bias model": 0.101
+    },
+    {
+      "skenario": "C. ketat",
+      "n": 604,
+      "MAE model": 4.677,
+      "MAE baseline": 4.822,
+      "WAPE model": 0.24,
+      "WAPE baseline": 0.247,
+      "bias model": -0.049
+    }
+  ],
+  "selisih_mae_harian_bootstrap_95": [
+    -0.032,
+    0.251
+  ],
+  "stok_pengaman_uji": [
+    {
+      "metode": "prediksi titik (median 28 hari)",
+      "cakupan": 0.563,
+      "kekurangan rata2": 2.7,
+      "kelebihan rata2": 2.49
+    },
+    {
+      "metode": "aturan: median28 + 0.84*std14",
+      "cakupan": 0.808,
+      "kekurangan rata2": 1.13,
+      "kelebihan rata2": 6.24
+    },
+    {
+      "metode": "aturan: median28 + 1.28*std14",
+      "cakupan": 0.888,
+      "kekurangan rata2": 0.8,
+      "kelebihan rata2": 8.7
+    },
+    {
+      "metode": "LightGBM kuantil 0.8",
+      "cakupan": 0.805,
+      "kekurangan rata2": 1.22,
+      "kelebihan rata2": 5.41
+    },
+    {
+      "metode": "LightGBM kuantil 0.9",
+      "cakupan": 0.912,
+      "kekurangan rata2": 0.81,
+      "kelebihan rata2": 8.29
+    }
+  ],
+  "catatan": "Akurasi diukur hanya di data asli. Model final dilatih ulang dengan semua data asli sehingga tidak punya data uji baru."
+}
