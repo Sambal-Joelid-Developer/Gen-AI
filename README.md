@@ -18,4 +18,10 @@ curl http://localhost:7860/health
 python scripts/contoh_request.py --url http://localhost:7860 --tanggal 2026-11-01 --api-key <kunci-rahasia>
 ```
 
+## Deploy ke Render
+- **Blueprint**: Gunakan [render.yaml](render.yaml) (Docker Web Service, plan `free`, region `singapore`, health check `/health`, `PORT` disuntikkan otomatis oleh Render dan dibaca oleh `Dockerfile` dengan default `7860`).
+- **Environment variable**: Isi `API_KEY` langsung di dashboard Render saat menerapkan Blueprint (`sync: false` agar tidak disimpan di repo).
+- **URL layanan**: `<akan-diperbarui-setelah-deploy>` (mis. `https://sj-forecast-api.onrender.com`).
+- **Cold start & verifikasi**: Layanan plan `free` akan tidur setelah tidak aktif beberapa menit; panggilan pertama setelah tidur dapat memerlukan waktu lebih lama. Cek kesiapan dengan `GET <URL>/health` (harus mengembalikan `status: "ok"`).
+
 `scikit-learn` harus 1.6.1 (versi latih model). Env opsional: `CERVINO_MODEL_DIR`, `SERING_HABIS_MIN_HARI` (default 3, asumsi), `ALLOW_NO_AUTH` (`1` hanya untuk dev/tes lokal).

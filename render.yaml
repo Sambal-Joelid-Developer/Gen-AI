@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: sj-forecast-api
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: API_KEY
+        sync: false
+      - key: SERING_HABIS_MIN_HARI
+        value: "3"
