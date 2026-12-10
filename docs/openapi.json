@@ -1,0 +1,383 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sambal Joelid - API Prediksi Stok",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/forecast": {
+      "post": {
+        "summary": "Forecast",
+        "operationId": "forecast_api_v1_forecast_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForecastRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ForecastRequest": {
+        "properties": {
+          "cabang": {
+            "type": "string",
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "riwayat_komoditas": {
+            "items": {
+              "$ref": "#/components/schemas/RiwayatKomoditas"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Riwayat Komoditas"
+          },
+          "riwayat_harian": {
+            "items": {
+              "$ref": "#/components/schemas/RiwayatHarian"
+            },
+            "type": "array",
+            "title": "Riwayat Harian"
+          },
+          "harga": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harga"
+          },
+          "target_layanan": {
+            "type": "number",
+            "enum": [
+              0.8,
+              0.9
+            ],
+            "title": "Target Layanan",
+            "default": 0.8
+          },
+          "hari_habis_14": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hari Habis 14"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cabang",
+          "tanggal",
+          "riwayat_komoditas"
+        ],
+        "title": "ForecastRequest"
+      },
+      "ForecastResponse": {
+        "properties": {
+          "cabang": {
+            "type": "string",
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "versi_model": {
+            "type": "string",
+            "title": "Versi Model"
+          },
+          "target_layanan": {
+            "type": "number",
+            "title": "Target Layanan"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          },
+          "alasan_fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alasan Fallback"
+          },
+          "hasil": {
+            "items": {
+              "$ref": "#/components/schemas/HasilKomoditas"
+            },
+            "type": "array",
+            "title": "Hasil"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cabang",
+          "tanggal",
+          "versi_model",
+          "target_layanan",
+          "fallback",
+          "hasil"
+        ],
+        "title": "ForecastResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HasilKomoditas": {
+        "properties": {
+          "komoditas": {
+            "type": "string",
+            "title": "Komoditas"
+          },
+          "prediksi": {
+            "type": "number",
+            "title": "Prediksi"
+          },
+          "saran_stok": {
+            "type": "integer",
+            "title": "Saran Stok"
+          },
+          "sering_habis": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sering Habis"
+          },
+          "sumber": {
+            "type": "string",
+            "enum": [
+              "model",
+              "baseline"
+            ],
+            "title": "Sumber"
+          },
+          "catatan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "komoditas",
+          "prediksi",
+          "saran_stok",
+          "sumber"
+        ],
+        "title": "HasilKomoditas"
+      },
+      "RiwayatHarian": {
+        "properties": {
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "pelanggan_online": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pelanggan Online"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tanggal"
+        ],
+        "title": "RiwayatHarian"
+      },
+      "RiwayatKomoditas": {
+        "properties": {
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "komoditas": {
+            "type": "string",
+            "title": "Komoditas"
+          },
+          "pemakaian": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Pemakaian"
+          },
+          "harga": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Harga"
+          },
+          "is_synthetic": {
+            "type": "integer",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Is Synthetic",
+            "default": 0
+          },
+          "is_spike": {
+            "type": "integer",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Is Spike",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "tanggal",
+          "komoditas",
+          "pemakaian",
+          "harga"
+        ],
+        "title": "RiwayatKomoditas"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    }
+  }
+}
