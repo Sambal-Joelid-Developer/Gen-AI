@@ -1,85 +1,264 @@
 """API ML Sambal Joelid (Cervino): POST /api/v1/forecast, GET /health."""
 from __future__ import annotations
-import logging, os, secrets
+import logging, os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pandas as pd
-from fastapi import Depends, FastAPI, Request, Security
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyHeader
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import features as F
+from .auth import AuthError, verify_api_key
 from .predictor import Predictor
 from .schemas import ForecastRequest, ForecastResponse, HasilKomoditas
+from .services.gemini_client import GeminiService
+
+# Load .env file jika ada (tidak override env yang sudah diset)
+load_dotenv(override=False)
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 log = logging.getLogger("forecast")
 MODEL_DIR = Path(os.environ.get("CERVINO_MODEL_DIR", Path(__file__).resolve().parents[1] / "models"))
 SERING_HABIS_MIN_HARI = int(os.environ.get("SERING_HABIS_MIN_HARI", 3))   # ASUMSI: >= 3 dari 14 hari; konfirmasi ke tim
 
-STATE: dict = {"predictor": None, "error": None}
+STATE: dict = {"predictor": None, "error": None, "gemini": None}
 
 
 @asynccontextmanager
 async def lifespan(_):
-    STATE["predictor"], STATE["error"] = None, None
+    STATE["predictor"], STATE["error"], STATE["gemini"] = None, None, None
+    
+    # Load model ML
     try:
         STATE["predictor"] = Predictor(MODEL_DIR)
         log.info("model dimuat: %s", STATE["predictor"].versi)
     except Exception as e:                       # layanan tetap hidup; /forecast memakai cadangan
         STATE["error"] = f"{type(e).__name__}: {e}"
         log.exception("gagal memuat model")
+    
+    # Initialize Gemini service (tidak gagal jika key belum diset)
+    try:
+        STATE["gemini"] = GeminiService()
+    except Exception as e:
+        log.warning(f"Gemini service tidak dapat diinisialisasi: {e}")
+    
     yield
 
 
-app = FastAPI(title="Sambal Joelid - API Prediksi Stok", version="1.0.0", lifespan=lifespan)
-_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+app = FastAPI(
+    title="Sambal Joelid AI Service",
+    version="2.0.0",
+    description="""
+# Layanan AI Terintegrasi untuk Sambal Joelid
+
+Layanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joelid:
+
+## 🎯 Fitur Utama
+
+### 1. Prediksi Stok ML (Tersedia)
+- Prediksi pemakaian komoditas per cabang menggunakan ensemble model (LightGBM + RF + ET)
+- Rekomendasi stok pengaman dengan target service level 80% atau 90%
+- Deteksi komoditas yang sering habis stok
+- Fallback otomatis ke baseline jika model gagal
+
+### 2. Narasi Bisnis Gemini (Fase 2 - Coming Soon)
+- Generate narasi bisnis dari hasil prediksi
+- Insight dan rekomendasi aksi berbahasa natural
+
+### 3. Intent & RAG Chatbot (Fase 3 - Coming Soon)
+- Deteksi intent pengguna (tanya prediksi, tanya stok, chat umum)
+- RAG untuk menjawab pertanyaan dari knowledge base
+- Integrasi dengan prediksi real-time
+
+## 🔐 Autentikasi
+
+Semua endpoint (kecuali `/health` dan `/docs`) memerlukan API key via header:
+
+```
+X-API-Key: your-api-key-here
+```
+
+Gunakan tombol **Authorize** 🔓 di bawah ini untuk memasukkan API key Anda.
+
+## 📋 Format Error Standar
+
+Semua error dikembalikan dalam format JSON:
+```json
+{
+  "error": {
+    "kode": "KODE_ERROR",
+    "pesan": "Deskripsi error",
+    "field_tambahan": "jika ada"
+  }
+}
+```
+
+Kode error yang mungkin:
+- `TIDAK_BERWENANG` (401): API key tidak valid
+- `REQUEST_TIDAK_VALID` (422): Format request salah
+- `DATA_KURANG` (422): Data riwayat tidak lengkap
+- `AUTH_BELUM_DIKONFIGURASI` (503): Server belum setup API key
+
+## 📚 Dokumentasi
+- Swagger UI: `/docs` (halaman ini)
+- ReDoc: `/redoc`
+- OpenAPI Schema: `/openapi.json`
+    """,
+    lifespan=lifespan,
+    openapi_tags=[
+        {"name": "Health", "description": "Health check dan status sistem"},
+        {"name": "Forecast", "description": "Prediksi stok ML dengan ensemble model"},
+        {"name": "Narrative", "description": "🚧 Narasi bisnis dari Gemini (Fase 2)"},
+        {"name": "Chatbot", "description": "🚧 Intent detection & RAG chatbot (Fase 3)"},
+    ]
+)
+
+# CORS middleware
+origins_str = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+allowed_origins = [o.strip() for o in origins_str.split(",") if o.strip()] if origins_str != "*" else ["*"]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key", "Authorization"],
+)
+# CORS middleware
+origins_str = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+allowed_origins = [o.strip() for o in origins_str.split(",") if o.strip()] if origins_str != "*" else ["*"]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key", "Authorization"],
+)
 
 
-class _AuthError(Exception):
-    def __init__(self, status: int, kode: str, pesan: str):
-        self.status, self.kode, self.pesan = status, kode, pesan
-
-
-def _err(status, kode, pesan, **rinci):
-    return JSONResponse(status_code=status, content={"error": {"kode": kode, "pesan": pesan, **rinci}})
-
-
-@app.exception_handler(_AuthError)
-async def _h_auth(_, e: _AuthError):
-    return _err(e.status, e.kode, e.pesan)
-
-
-def _verifikasi_api_key(x_api_key: str | None = Security(_api_key_header)) -> None:
-    kunci = os.environ.get("API_KEY") or ""
-    if not kunci:
-        if os.environ.get("ALLOW_NO_AUTH") == "1":
-            return
-        raise _AuthError(503, "AUTH_BELUM_DIKONFIGURASI", "API_KEY belum dikonfigurasi pada server.")
-    if not x_api_key or not secrets.compare_digest(x_api_key.encode("utf-8"), kunci.encode("utf-8")):
-        raise _AuthError(401, "TIDAK_BERWENANG", "API key tidak valid.")
+# Exception handlers
+@app.exception_handler(AuthError)
+async def handle_auth_error(_, e: AuthError):
+    return JSONResponse(
+        status_code=e.status_code,
+        content={"error": {"kode": e.kode, "pesan": e.pesan}}
+    )
 
 
 @app.exception_handler(F.DataKurang)
-async def _h_data_kurang(_, e: F.DataKurang):
-    d = dict(e.detail); kode = d.pop("kode"); pesan = d.pop("pesan")
-    return _err(422, kode, pesan, **d)
+async def handle_data_kurang(_, e: F.DataKurang):
+    d = dict(e.detail)
+    kode = d.pop("kode")
+    pesan = d.pop("pesan")
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"kode": kode, "pesan": pesan, **d}}
+    )
 
 
 @app.exception_handler(RequestValidationError)
-async def _h_validasi(_, e: RequestValidationError):
-    rinci = [{"lokasi": ".".join(str(x) for x in er["loc"] if x != "body"), "pesan": er["msg"]} for er in e.errors()[:20]]
-    return _err(422, "REQUEST_TIDAK_VALID", "Format request tidak valid.", rincian=rinci)
+async def handle_validation_error(_, e: RequestValidationError):
+    rinci = [
+        {"lokasi": ".".join(str(x) for x in er["loc"] if x != "body"), "pesan": er["msg"]}
+        for er in e.errors()[:20]
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"kode": "REQUEST_TIDAK_VALID", "pesan": "Format request tidak valid.", "rincian": rinci}}
+    )
 
 
-@app.get("/health")
+# Root endpoint - redirect ke docs
+@app.get("/", include_in_schema=False)
+def root():
+    """Redirect ke dokumentasi Swagger."""
+    return RedirectResponse(url="/docs")
+
+
+@app.get(
+    "/health",
+    tags=["Health"],
+    summary="Health check",
+    description="""
+Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).
+
+**Response 200 (OK):**
+- `status`: "ok" jika model berhasil dimuat
+- `versi_model`: Versi model ML yang aktif (misal: "v2")
+- `komponen`: Daftar nama file komponen model
+- `jumlah_fitur`: Jumlah fitur yang digunakan model
+- `layanan_ai`: Status layanan AI tambahan (Gemini, dll)
+
+**Response 503 (Service Unavailable):**
+- `status`: "model_tidak_dimuat"
+- `error`: Deskripsi error saat memuat model
+- Catatan: Layanan tetap dapat melayani `/forecast` dengan fallback baseline
+    """,
+    responses={
+        200: {
+            "description": "Layanan sehat, model dimuat",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "status": "ok",
+                        "versi_model": "v2",
+                        "komponen": ["forecast_model_v2_1_lgb.joblib", "forecast_model_v2_2_rf.joblib", "forecast_model_v2_3_et.joblib"],
+                        "jumlah_fitur": 41,
+                        "layanan_ai": {"gemini": True}
+                    }
+                }
+            }
+        },
+        503: {
+            "description": "Model gagal dimuat (fallback tetap tersedia)",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "status": "model_tidak_dimuat",
+                        "error": "FileNotFoundError: meta.json tidak ditemukan",
+                        "versi_model": "",
+                        "komponen": [],
+                        "jumlah_fitur": 0,
+                        "layanan_ai": {"gemini": False}
+                    }
+                }
+            }
+        }
+    }
+)
 def health():
     p = STATE["predictor"]
+    gemini = STATE.get("gemini")
+    
+    layanan_ai = {
+        "gemini": gemini.is_configured if gemini else False
+    }
+    
     if p is None:
-        return JSONResponse(status_code=503, content={"status": "model_tidak_dimuat", "error": STATE["error"]})
-    return {"status": "ok", "versi_model": p.versi, "komponen": p.komponen_nama, "jumlah_fitur": len(p.fitur)}
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "model_tidak_dimuat",
+                "error": STATE["error"],
+                "versi_model": "",
+                "komponen": [],
+                "jumlah_fitur": 0,
+                "layanan_ai": layanan_ai
+            }
+        )
+    
+    return {
+        "status": "ok",
+        "versi_model": p.versi,
+        "komponen": p.komponen_nama,
+        "jumlah_fitur": len(p.fitur),
+        "layanan_ai": layanan_ai
+    }
 
 
 def _frames(req: ForecastRequest):
@@ -95,7 +274,131 @@ def _frames(req: ForecastRequest):
     return L, W, harga
 
 
-@app.post("/api/v1/forecast", response_model=ForecastResponse, dependencies=[Depends(_verifikasi_api_key)])
+@app.post(
+    "/api/v1/forecast",
+    response_model=ForecastResponse,
+    dependencies=[Depends(verify_api_key)],
+    tags=["Forecast"],
+    summary="Prediksi stok komoditas",
+    description="""
+Prediksi pemakaian dan saran stok untuk 30 komoditas pada tanggal tertentu.
+
+## 📊 Input
+- **Riwayat komoditas**: Data pemakaian dan harga historis (minimal 28 hari)
+- **Riwayat harian**: Jumlah pelanggan online (opsional)
+- **Target service level**: 0.8 (80%) atau 0.9 (90%)
+- **Harga target**: Harga komoditas pada tanggal prediksi (default: harga terakhir)
+- **Hari habis**: Jumlah hari habis dalam 14 hari terakhir per komoditas (opsional)
+
+## 🎯 Output
+- **Prediksi**: Estimasi pemakaian per komoditas
+- **Saran stok**: Rekomendasi jumlah stok dengan safety stock
+- **Sering habis**: Flag komoditas yang sering habis (jika data hari_habis_14 dikirim)
+- **Sumber**: "model" (prediksi ML) atau "baseline" (fallback)
+- **Fallback**: True jika model error, menggunakan baseline rata-rata 28 hari
+
+## 🔑 Autentikasi
+Memerlukan header `X-API-Key` dengan API key yang valid.
+
+## ⚠️ Error yang Mungkin
+- **401 TIDAK_BERWENANG**: API key tidak valid
+- **422 REQUEST_TIDAK_VALID**: Format request salah (validasi Pydantic)
+- **422 DATA_KURANG**: Riwayat tidak lengkap (menu kurang, tanggal berlubang, < 28 hari)
+- **503 AUTH_BELUM_DIKONFIGURASI**: Server belum setup API key
+    """,
+    responses={
+        200: {
+            "description": "Prediksi berhasil",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "cabang": "Cervino",
+                        "tanggal": "2026-11-01",
+                        "versi_model": "v2",
+                        "target_layanan": 0.8,
+                        "fallback": False,
+                        "alasan_fallback": None,
+                        "hasil": [
+                            {
+                                "komoditas": "nasi",
+                                "prediksi": 42.5,
+                                "saran_stok": 48,
+                                "sering_habis": False,
+                                "sumber": "model",
+                                "catatan": None
+                            },
+                            {
+                                "komoditas": "ayam",
+                                "prediksi": 15.2,
+                                "saran_stok": 18,
+                                "sering_habis": True,
+                                "sumber": "model",
+                                "catatan": None
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        401: {
+            "description": "API key tidak valid",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": {
+                            "kode": "TIDAK_BERWENANG",
+                            "pesan": "API key tidak valid."
+                        }
+                    }
+                }
+            }
+        },
+        422: {
+            "description": "Data tidak valid",
+            "content": {
+                "application/json": {
+                    "examples": {
+                        "validation": {
+                            "summary": "Format request tidak valid",
+                            "value": {
+                                "error": {
+                                    "kode": "REQUEST_TIDAK_VALID",
+                                    "pesan": "Format request tidak valid.",
+                                    "rincian": [
+                                        {"lokasi": "tanggal", "pesan": "Input should be a valid date"}
+                                    ]
+                                }
+                            }
+                        },
+                        "data_kurang": {
+                            "summary": "Data riwayat tidak lengkap",
+                            "value": {
+                                "error": {
+                                    "kode": "DATA_KURANG",
+                                    "pesan": "Riwayat minimal 28 hari sebelum tanggal prediksi.",
+                                    "hari_tersedia": 20
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        503: {
+            "description": "API key belum dikonfigurasi",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": {
+                            "kode": "AUTH_BELUM_DIKONFIGURASI",
+                            "pesan": "API_KEY belum dikonfigurasi pada server."
+                        }
+                    }
+                }
+            }
+        }
+    }
+)
 def forecast(req: ForecastRequest):
     p: Predictor | None = STATE["predictor"]
     cabang_ok = [c.lower() for c in p.cabang] if p else ["cervino"]
