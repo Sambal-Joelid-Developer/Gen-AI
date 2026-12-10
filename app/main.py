@@ -14,8 +14,16 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from . import features as F
 from .auth import AuthError, verify_api_key
 from .predictor import Predictor
-from .schemas import ForecastRequest, ForecastResponse, HasilKomoditas
+from .schemas import (
+    ForecastRequest,
+    ForecastResponse,
+    HasilKomoditas,
+    NarrativeRequest,
+    NarrativeResponse,
+    RingkasanStatistik,
+)
 from .services.gemini_client import GeminiService
+from .services.narrative_service import NarrativeService
 
 # Load .env file jika ada (tidak override env yang sudah diset)
 load_dotenv(override=False)
@@ -25,12 +33,12 @@ log = logging.getLogger("forecast")
 MODEL_DIR = Path(os.environ.get("CERVINO_MODEL_DIR", Path(__file__).resolve().parents[1] / "models"))
 SERING_HABIS_MIN_HARI = int(os.environ.get("SERING_HABIS_MIN_HARI", 3))   # ASUMSI: >= 3 dari 14 hari; konfirmasi ke tim
 
-STATE: dict = {"predictor": None, "error": None, "gemini": None}
+STATE: dict = {"predictor": None, "error": None, "gemini": None, "narrative": None}
 
 
 @asynccontextmanager
 async def lifespan(_):
-    STATE["predictor"], STATE["error"], STATE["gemini"] = None, None, None
+    STATE["predictor"], STATE["error"], STATE["gemini"], STATE["narrative"] = None, None, None, None
     
     # Load model ML
     try:
@@ -43,8 +51,9 @@ async def lifespan(_):
     # Initialize Gemini service (tidak gagal jika key belum diset)
     try:
         STATE["gemini"] = GeminiService()
+        STATE["narrative"] = NarrativeService(STATE["gemini"])
     except Exception as e:
-        log.warning(f"Gemini service tidak dapat diinisialisasi: {e}")
+        log.warning(f"Gemini/Narrative service tidak dapat diinisialisasi: {e}")
     
     yield
 
@@ -65,9 +74,12 @@ Layanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joel
 - Deteksi komoditas yang sering habis stok
 - Fallback otomatis ke baseline jika model gagal
 
-### 2. Narasi Bisnis Gemini (Fase 2 - Coming Soon)
-- Generate narasi bisnis dari hasil prediksi
-- Insight dan rekomendasi aksi berbahasa natural
+### 2. Narasi Bisnis Gemini (Tersedia - Fase 2)
+- Generate narasi bisnis dari hasil prediksi dengan Gemini AI
+- Statistik deterministik dan prioritas restock otomatis
+- Anti-halusinasi: validasi ketat nama komoditas dan angka
+- Fallback template jika Gemini tidak tersedia atau error
+- Tiga gaya bahasa: ringkas, operasional, eksekutif
 
 ### 3. Intent & RAG Chatbot (Fase 3 - Coming Soon)
 - Deteksi intent pengguna (tanya prediksi, tanya stok, chat umum)
@@ -112,22 +124,11 @@ Kode error yang mungkin:
     openapi_tags=[
         {"name": "Health", "description": "Health check dan status sistem"},
         {"name": "Forecast", "description": "Prediksi stok ML dengan ensemble model"},
-        {"name": "Narrative", "description": "🚧 Narasi bisnis dari Gemini (Fase 2)"},
+        {"name": "Narrative", "description": "Narasi bisnis dari Gemini dengan anti-halusinasi (Fase 2)"},
         {"name": "Chatbot", "description": "🚧 Intent detection & RAG chatbot (Fase 3)"},
     ]
 )
 
-# CORS middleware
-origins_str = os.environ.get("ALLOWED_ORIGINS", "*").strip()
-allowed_origins = [o.strip() for o in origins_str.split(",") if o.strip()] if origins_str != "*" else ["*"]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "X-API-Key", "Authorization"],
-)
 # CORS middleware
 origins_str = os.environ.get("ALLOWED_ORIGINS", "*").strip()
 allowed_origins = [o.strip() for o in origins_str.split(",") if o.strip()] if origins_str != "*" else ["*"]
@@ -429,9 +430,37 @@ def forecast(req: ForecastRequest):
             komoditas=r.item, prediksi=float(r.prediksi), saran_stok=int(r.saran_stok),
             sering_habis=(habis[r.item] >= SERING_HABIS_MIN_HARI) if r.item in habis else None,
             sumber=r.sumber, catatan=r.catatan))
-    log.info("forecast cabang=%s tanggal=%s target=%s fallback=%s", req.cabang, req.tanggal, req.target_layanan, fallback)
-    return ForecastResponse(cabang="Cervino", tanggal=req.tanggal, versi_model=p.versi if p else "tidak_dimuat",
-                            target_layanan=req.target_layanan, fallback=fallback, alasan_fallback=alasan, hasil=out)
+    
+    # Generate narasi jika diminta (Fase 2)
+    narasi = None
+    if req.sertakan_narasi:
+        narrative_service: NarrativeService | None = STATE.get("narrative")
+        if narrative_service:
+            try:
+                narasi = narrative_service.generate_narasi(
+                    hasil=out,
+                    tanggal=str(req.tanggal),
+                    target_layanan=req.target_layanan,
+                    fallback_model=fallback,
+                    gaya_bahasa=req.gaya_bahasa,
+                    catatan_tambahan=req.catatan_tambahan,
+                )
+                log.info("narasi generated: source=%s", narasi.sumber_narasi)
+            except Exception as e:
+                log.exception("gagal generate narasi, skip")
+    
+    log.info("forecast cabang=%s tanggal=%s target=%s fallback=%s narasi=%s", 
+             req.cabang, req.tanggal, req.target_layanan, fallback, narasi is not None)
+    return ForecastResponse(
+        cabang="Cervino",
+        tanggal=req.tanggal,
+        versi_model=p.versi if p else "tidak_dimuat",
+        target_layanan=req.target_layanan,
+        fallback=fallback,
+        alasan_fallback=alasan,
+        hasil=out,
+        narasi=narasi,
+    )
 
 
 def _baseline_tanpa_model(Fx, target):
@@ -441,3 +470,152 @@ def _baseline_tanpa_model(Fx, target):
     s = np.ceil(b + z * Fx["roll_std_14"].fillna(0).to_numpy(float)).astype(int)
     return pd.DataFrame({"item": Fx["item"], "prediksi": b.round(2), "saran_stok": s,
                          "sumber": "baseline", "catatan": "cadangan: rata-rata 28 hari"})
+
+
+@app.post(
+    "/api/v1/forecast/narrative",
+    response_model=NarrativeResponse,
+    dependencies=[Depends(verify_api_key)],
+    tags=["Narrative"],
+    summary="Generate narasi AI dari hasil prediksi",
+    description="""
+Generate narasi bisnis berbahasa Indonesia dari hasil prediksi stok menggunakan Gemini AI.
+
+## 📝 Fitur
+- **Statistik deterministik**: Dihitung 100% akurat di Python (bukan dari LLM)
+- **Anti-halusinasi**: Validasi ketat nama komoditas dan angka terhadap input
+- **Fallback template**: Jika Gemini tidak tersedia atau error, gunakan template deterministik
+- **Tiga gaya bahasa**: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)
+
+## 📊 Input
+Kirim hasil prediksi dari endpoint `/api/v1/forecast` beserta konteks tambahan.
+
+## 🎯 Output
+- **Ringkasan**: 2-3 kalimat eksekutif untuk manajer outlet
+- **Prioritas restock**: Daftar komoditas prioritas dengan alasan
+- **Peringatan stok**: Item sering habis, baseline, atau buffer tinggi
+- **Rekomendasi operasional**: 3-5 poin aksi konkret untuk tim
+- **Statistik**: Total prediksi, jumlah sering habis, top komoditas
+
+## 🔑 Autentikasi
+Memerlukan header `X-API-Key` dengan API key yang valid.
+
+## ⚠️ Catatan
+- Jika `GEMINI_API_KEY` tidak diset, otomatis menggunakan template fallback
+- Narasi tetap akurat karena statistik dihitung di Python, bukan dari LLM
+    """,
+    responses={
+        200: {
+            "description": "Narasi berhasil di-generate",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "cabang": "Cervino",
+                        "tanggal": "2026-11-01",
+                        "target_layanan": 0.8,
+                        "gaya_bahasa": "operasional",
+                        "statistik": {
+                            "total_komoditas": 30,
+                            "total_prediksi": 450.5,
+                            "total_saran_stok": 520,
+                            "jumlah_sering_habis": 3,
+                            "jumlah_pakai_baseline": 2,
+                            "top_komoditas": ["nasi", "ayam", "cumi", "tahu", "tempe"]
+                        },
+                        "narasi": {
+                            "ringkasan": "Total kebutuhan stok 520 unit untuk 30 komoditas. Perhatikan 3 item sering habis stok.",
+                            "prioritas_restock": [
+                                {
+                                    "komoditas": "nasi",
+                                    "prediksi": 42.5,
+                                    "saran_stok": 48,
+                                    "alasan": "Kebutuhan tertinggi (48 unit)"
+                                },
+                                {
+                                    "komoditas": "ayam",
+                                    "prediksi": 15.2,
+                                    "saran_stok": 18,
+                                    "alasan": "Sering habis stok"
+                                }
+                            ],
+                            "peringatan_stok": [
+                                "Komoditas sering habis: ayam, cumi, tahu"
+                            ],
+                            "rekomendasi_operasional": [
+                                "Prioritaskan belanja nasi (kebutuhan tertinggi)",
+                                "Cek stok komoditas sering habis sebelum jam operasional",
+                                "Koordinasi dengan supplier untuk komoditas prioritas tinggi"
+                            ],
+                            "sumber_narasi": "gemini",
+                            "model_ai": "gemini-2.0-flash-exp",
+                            "catatan_fallback": None
+                        }
+                    }
+                }
+            }
+        },
+        401: {
+            "description": "API key tidak valid",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": {
+                            "kode": "TIDAK_BERWENANG",
+                            "pesan": "API key tidak valid."
+                        }
+                    }
+                }
+            }
+        },
+        422: {
+            "description": "Data tidak valid",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": {
+                            "kode": "REQUEST_TIDAK_VALID",
+                            "pesan": "Format request tidak valid.",
+                            "rincian": [
+                                {"lokasi": "hasil", "pesan": "List should have at least 1 item"}
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    }
+)
+def generate_narrative(req: NarrativeRequest):
+    """Generate narasi AI dari hasil prediksi stok."""
+    narrative_service: NarrativeService | None = STATE.get("narrative")
+    
+    if not narrative_service:
+        # Fallback jika service tidak tersedia
+        from .services.narrative_service import NarrativeService
+        from .services.gemini_client import GeminiService
+        narrative_service = NarrativeService(GeminiService())
+    
+    # Hitung statistik deterministik
+    statistik = narrative_service.hitung_statistik(req.hasil)
+    
+    # Generate narasi
+    narasi = narrative_service.generate_narasi(
+        hasil=req.hasil,
+        tanggal=str(req.tanggal),
+        target_layanan=req.target_layanan,
+        fallback_model=req.fallback,
+        gaya_bahasa=req.gaya_bahasa,
+        catatan_tambahan=req.catatan_tambahan,
+    )
+    
+    log.info("narrative generated: cabang=%s tanggal=%s source=%s", 
+             req.cabang, req.tanggal, narasi.sumber_narasi)
+    
+    return NarrativeResponse(
+        cabang=req.cabang,
+        tanggal=req.tanggal,
+        target_layanan=req.target_layanan,
+        gaya_bahasa=req.gaya_bahasa,
+        statistik=statistik,
+        narasi=narasi,
+    )

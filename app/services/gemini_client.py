@@ -22,6 +22,7 @@ class GeminiService:
         self._api_key: Optional[str] = os.environ.get("GEMINI_API_KEY", "").strip() or None
         self._model_name: str = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-exp").strip()
         self._client = None
+        self._timeout = 30  # seconds
         
         if not self._api_key:
             log.warning("GEMINI_API_KEY tidak diset; layanan narasi dan chatbot tidak akan tersedia")
