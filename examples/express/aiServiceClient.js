@@ -61,6 +61,8 @@ async function request(path, payload, timeoutMs, authenticated = true) {
 
 export const checkHealth = (timeoutMs = 60000) => request('/health', undefined, timeoutMs, false);
 export const predictForecast = (payload, timeoutMs = 60000) => request('/api/v1/forecast', payload, timeoutMs);
+// Kontrak datar: payload forecast utuh boleh diteruskan tanpa pemetaan field.
+export const generateNarasi = (payload, timeoutMs = 35000) => request('/api/v1/narasi', payload, timeoutMs);
 export const generateNarrative = (payload, timeoutMs = 35000) => request('/api/v1/forecast/narrative', payload, timeoutMs);
 export const classifyIntent = (payload, timeoutMs = 20000) => request('/api/v1/intent', payload, timeoutMs);
 export const chat = (payload, timeoutMs = 35000) => request('/api/v1/chat', payload, timeoutMs);

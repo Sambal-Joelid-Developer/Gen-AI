@@ -9,7 +9,7 @@ import urllib.error
 INTENTS = {"sapaan", "tanya_menu", "pemesanan", "tanya_stok_prediksi",
            "tanya_info_outlet", "keluhan_atau_handoff", "di_luar_cakupan"}
 PATHS = {"/health", "/api/v1/forecast", "/api/v1/forecast/narrative",
-         "/api/v1/intent", "/api/v1/chat", "/api/v1/rag/status"}
+         "/api/v1/narasi", "/api/v1/intent", "/api/v1/chat", "/api/v1/rag/status"}
 NARRATIVE = {
     "cabang": "Cervino", "tanggal": "2026-11-01", "target_layanan": 0.8,
     "hasil": [
@@ -63,7 +63,11 @@ def main(argv=None):
          lambda s, b: s == 200 and b.get("intent") in INTENTS),
         ("chat", "/api/v1/chat", {"pesan": "Ada menu apa saja di cabang Cervino?"}, True,
          lambda s, b: s == 200 and isinstance(b.get("jawaban"), str) and bool(b["jawaban"].strip())),
-        ("narasi", "/api/v1/forecast/narrative", NARRATIVE, True,
+        ("narasi", "/api/v1/narasi", NARRATIVE, True,
+         lambda s, b: s == 200 and bool(b.get("ringkasan", "").strip())
+         and isinstance(b.get("rekomendasi"), list) and bool(b["rekomendasi"])
+         and b.get("sumber") in {"gemini", "template"}),
+        ("forecast/narrative", "/api/v1/forecast/narrative", NARRATIVE, True,
          lambda s, b: s == 200 and bool(b.get("narasi", {}).get("ringkasan", "").strip())),
     ]
     failures = 0
@@ -72,6 +76,14 @@ def main(argv=None):
             status, body = request(path, payload, auth)
             passed = validate(status, body)
             detail = f"HTTP {status}"
+            if passed and name in {"intent", "chat", "narasi", "forecast/narrative"}:
+                source = {
+                    "intent": body.get("sumber_klasifikasi"),
+                    "chat": body.get("sumber_jawaban"),
+                    "narasi": body.get("sumber"),
+                    "forecast/narrative": body.get("narasi", {}).get("sumber_narasi"),
+                }[name]
+                detail += f" (source={source or 'unknown'})"
         except Exception as error:
             passed, detail = False, type(error).__name__
         failures += not passed

@@ -255,7 +255,7 @@
                       "Koordinasi dengan supplier untuk komoditas prioritas tinggi"
                     ],
                     "sumber_narasi": "gemini",
-                    "model_ai": "gemini-2.0-flash-exp"
+                    "model_ai": "gemini-3.5-flash-lite"
                   }
                 }
               }
@@ -364,7 +364,7 @@
                   },
                   "butuh_handoff_admin": false,
                   "sumber_klasifikasi": "gemini",
-                  "model_ai": "gemini-2.0-flash-exp"
+                  "model_ai": "gemini-3.5-flash-lite"
                 }
               }
             }
@@ -515,7 +515,7 @@
                     }
                   ],
                   "sumber_jawaban": "gemini_rag",
-                  "model_ai": "gemini-2.0-flash-exp"
+                  "model_ai": "gemini-3.5-flash-lite"
                 }
               }
             }

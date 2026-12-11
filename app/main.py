@@ -594,7 +594,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
                                 "Koordinasi dengan supplier untuk komoditas prioritas tinggi"
                             ],
                             "sumber_narasi": "gemini",
-                            "model_ai": "gemini-2.0-flash-exp",
+                            "model_ai": "gemini-3.5-flash-lite",
                             "catatan_fallback": None
                         }
                     }
@@ -724,7 +724,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
                         "butuh_handoff_admin": False,
                         "alasan_handoff": None,
                         "sumber_klasifikasi": "gemini",
-                        "model_ai": "gemini-2.0-flash-exp"
+                        "model_ai": "gemini-3.5-flash-lite"
                     }
                 }
             }
@@ -847,7 +847,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
                             }
                         ],
                         "sumber_jawaban": "gemini_rag",
-                        "model_ai": "gemini-2.0-flash-exp",
+                        "model_ai": "gemini-3.5-flash-lite",
                         "catatan_fallback": None
                     }
                 }

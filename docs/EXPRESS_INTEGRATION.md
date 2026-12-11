@@ -40,11 +40,16 @@ Riwayat chat dikelola Express, bukan disimpan layanan AI.
 | GET | `/health` | Tidak ada | 60s |
 | GET | `/docs`, `/redoc`, `/openapi.json` | Tidak ada | 20s |
 | POST | `/api/v1/forecast` | X-API-Key, Content-Type: application/json | 60s |
-| POST | `/api/v1/narasi` | Sama | 35s (rekomendasi untuk kontrak tim; belum ada helper khusus di client contoh) |
+| POST | `/api/v1/narasi` | Sama | 35s (`generateNarasi(payload)`) |
 | POST | `/api/v1/forecast/narrative` | Sama | 35s |
 | POST | `/api/v1/intent` | Sama | 20s |
 | POST | `/api/v1/chat` | Sama | 35s |
 | GET | `/api/v1/rag/status` | X-API-Key | 20s |
+
+Client menyediakan `generateNarasi(forecastResponse)` untuk kontrak datar tanpa
+memetakan ulang respons forecast. Router contoh meneruskannya lewat
+`POST /api/ai/narasi` dengan `requireUser` dan `requireStaff`, sedangkan
+`POST /api/ai/narrative` tetap memakai `generateNarrative(payload)` untuk kontrak bertingkat.
 
 Client melakukan maksimal satu retry setelah 3 detik, hanya untuk HTTP 502/503/504.
 Total waktu maksimal dua percobaan + jeda; timeout/network error tidak di-retry.
@@ -106,7 +111,9 @@ python scripts/smoke_test.py --url https://nama-space.hf.space --api-key KEY --t
 # Space private: tambahkan --hf-token TOKEN
 ```
 
-Script menjalankan 8 pemeriksaan dan exit 0 hanya jika semua lolos. Key server wajib dikonfigurasi;
+Script menjalankan 9 pemeriksaan (termasuk kedua endpoint narasi) dan exit 0 hanya jika semua lolos.
+Baris PASS intent/chat/narasi/forecast-narrative menampilkan `source` agar fallback terlihat.
+Key server wajib dikonfigurasi;
 ALLOW_NO_AUTH menyebabkan tes negatif gagal. Health 503 karena model tidak dimuat tetap dianggap gagal.
 Token HF mengisi Authorization: Bearer, terpisah dari X-API-Key. Client Express contoh menargetkan
 Space publik; untuk Space private tambahkan header token server-side pada transport sebelum dipakai.

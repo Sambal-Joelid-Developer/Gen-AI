@@ -11,6 +11,7 @@ export function createAiRouter({ requireUser, requireStaff, loadCatalog, loadFor
   };
   router.get('/health', handle(() => ai.checkHealth()));
   router.post('/forecast', requireStaff, handle(req => ai.predictForecast(req.body)));
+  router.post('/narasi', requireStaff, handle(req => ai.generateNarasi(req.body)));
   router.post('/narrative', requireStaff, handle(req => ai.generateNarrative(req.body)));
   router.post('/intent', handle(req => ai.classifyIntent(req.body)));
   router.post('/chat', (req, res, next) => {

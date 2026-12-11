@@ -146,7 +146,7 @@ Fallback tetap fungsional; Gemini opsional untuk kualitas lebih tinggi.
 
 - [ ] Model LFS sudah ter-push penuh (cek ukuran file)
 - [ ] `API_KEY` dan `GEMINI_API_KEY` sudah diset di Secrets
-- [ ] Smoke test 8/8 PASS pada URL production
+- [ ] Smoke test 9/9 PASS pada URL production (cek info source; fallback juga dapat PASS)
 - [ ] Dokumentasi `/docs` dapat dibuka publik
 - [ ] Log tidak menampilkan API key atau error kritis
 - [ ] Rate limit Express diset (rekomendasi: 60 req/min per IP)
@@ -167,7 +167,6 @@ Aplikasi ini sudah dikonfigurasi untuk `gemini-3.5-flash-lite` (default):
 Set via secret `GEMINI_MODEL=gemini-3.6-flash` jika ingin ganti.
 
 **Warning:** Jangan gunakan model deprecated:
-- ❌ `gemini-2.0-flash-exp` (shutdown Juni 2026)
 - ❌ `gemini-2.5-flash` (auto-redirect ke 3.5-flash-lite)
 - ❌ `gemini-2.5-pro` (auto-redirect ke 3.8-flash)
 

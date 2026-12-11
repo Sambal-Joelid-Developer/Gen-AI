@@ -47,7 +47,7 @@ def narrative_service_with_mock_gemini():
     """NarrativeService dengan Gemini yang di-mock."""
     gemini = Mock(spec=GeminiService)
     gemini.is_configured = True
-    gemini._model_name = "gemini-2.0-flash-exp"
+    gemini._model_name = "gemini-3.5-flash-lite"
     gemini._api_key = "mock-key"
     
     service = NarrativeService(gemini)
@@ -184,7 +184,7 @@ def test_generate_narasi_with_gemini_success(narrative_service_with_mock_gemini,
     )
     
     assert narasi.sumber_narasi == "gemini"
-    assert narasi.model_ai == "gemini-2.0-flash-exp"
+    assert narasi.model_ai == "gemini-3.5-flash-lite"
     assert narasi.catatan_fallback is None
     assert len(narasi.prioritas_restock) == 2
     assert narasi.prioritas_restock[0].komoditas == "ayam"
