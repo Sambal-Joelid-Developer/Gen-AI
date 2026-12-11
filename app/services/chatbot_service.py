@@ -167,13 +167,16 @@ TONE: Profesional, fokus pada aksi dan data. Berikan insight operasional jika re
         # Keluhan atau handoff
         if intent == "keluhan_atau_handoff":
             return (
-                "Mohon maaf atas ketidaknyamanan yang Anda alami. Saya akan menghubungkan Anda dengan admin kami "
-                "untuk menangani masalah ini lebih lanjut. Mohon menunggu sebentar.",
+                "Mohon maaf atas ketidaknyamanan yang Anda alami. Permintaan ini perlu ditangani admin. "
+                "Aplikasi akan memproses permintaan handoff; admin belum tentu sudah terhubung.",
                 "rule_based"
             )
         
         # Jika ada hasil RAG relevan
-        if sumber_rag:
+        if sumber_rag and not (
+            (konteks_stok and intent == "tanya_stok_prediksi")
+            or (konteks_katalog and intent in ("tanya_menu", "pemesanan"))
+        ):
             info_parts = []
             for doc in sumber_rag[:3]:
                 info_parts.append(f"**{doc['judul']}**: {doc['cuplikan']}")
@@ -188,7 +191,7 @@ TONE: Profesional, fokus pada aksi dan data. Berikan insight operasional jika re
         # Jika ada konteks stok
         if konteks_stok and intent == "tanya_stok_prediksi":
             top_items = sorted(konteks_stok, key=lambda x: x.saran_stok, reverse=True)[:5]
-            jawaban = "Berikut prediksi stok hari ini (5 teratas):\n\n"
+            jawaban = "Berikut prediksi dari konteks yang dikirim (bukan stok aktual, 5 teratas):\n\n"
             for item in top_items:
                 jawaban += f"- {item.komoditas}: prediksi {item.prediksi:.1f}, saran stok {item.saran_stok}\n"
             
@@ -200,10 +203,11 @@ TONE: Profesional, fokus pada aksi dan data. Berikan insight operasional jika re
         
         # Jika ada konteks katalog
         if konteks_katalog:
-            jawaban = "Menu yang tersedia:\n\n"
+            jawaban = "Katalog live dari outlet:\n\n"
             for item in konteks_katalog[:8]:
-                harga_text = f"Rp {item['harga']:,.0f}" if item.get('harga') else "[cek ke outlet]"
-                jawaban += f"- {item['komoditas']}: {harga_text}\n"
+                harga_text = f"Rp {item['harga']:,.0f}" if item.get('harga') is not None else "[cek ke outlet]"
+                status = {True: "tersedia", False: "habis", None: "belum dikonfirmasi"}[item.get('tersedia')]
+                jawaban += f"- {item['komoditas']}: {harga_text} ({status})\n"
             
             jawaban += "\nUntuk menu lengkap dan pemesanan, silakan hubungi outlet kami."
             return jawaban, "rag_fallback"
@@ -229,6 +233,8 @@ TONE: Profesional, fokus pada aksi dan data. Berikan insight operasional jika re
         riwayat = req.get("riwayat_chat", [])
         konteks_katalog = req.get("konteks_katalog")
         konteks_stok = req.get("konteks_stok")
+        if konteks_stok:
+            konteks_stok = [HasilKomoditas(**item) if isinstance(item, dict) else item for item in konteks_stok]
         konteks_tambahan = req.get("konteks_tambahan")
         top_k = req.get("top_k", 4)
         
@@ -297,4 +303,3 @@ TONE: Profesional, fokus pada aksi dan data. Berikan insight operasional jika re
             "model_ai": model_ai,
             "catatan_fallback": catatan_fallback,
         }
-

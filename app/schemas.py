@@ -4,6 +4,18 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class ErrorDetail(BaseModel):
+    """Detail error; field tambahan DATA_KURANG tetap dipertahankan."""
+    model_config = ConfigDict(extra="allow")
+    kode: str
+    pesan: str
+    rincian: Optional[list[dict]] = None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
 class RiwayatKomoditas(BaseModel):
     tanggal: date
     komoditas: str
@@ -183,7 +195,9 @@ class EntitasTerdeteksi(BaseModel):
 
 class IntentRequest(BaseModel):
     """Request untuk klasifikasi intent."""
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra={
+        "example": {"pesan": "Mau pesan 2 ayam dan 1 es teh manis", "riwayat_chat": []}
+    })
     pesan: str = Field(min_length=1, max_length=1500, description="Pesan user yang akan diklasifikasi")
     riwayat_chat: list[PesanChat] = Field(default_factory=list, description="Riwayat chat untuk konteks")
 

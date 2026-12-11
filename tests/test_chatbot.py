@@ -373,10 +373,11 @@ def test_chatbot_keluhan_auto_handoff(chatbot_service):
     assert result["alasan_handoff"] is not None
 
 
-def test_chatbot_fallback_tanpa_konteks(chatbot_service):
+def test_chatbot_fallback_tanpa_konteks(chatbot_service, monkeypatch):
     """Test chatbot fallback jika tidak ada konteks yang berguna."""
+    monkeypatch.setattr(chatbot_service.rag_service, "retrieve", lambda *args, **kwargs: [])
     req = {
-        "pesan": "Apa saja menu breakfast?",  # Query yang tidak match dengan knowledge base mini
+        "pesan": "Apa saja menu breakfast?",
         "mode": "pelanggan",
         "cabang": "Cervino",
         "riwayat_chat": [],

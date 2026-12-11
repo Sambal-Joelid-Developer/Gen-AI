@@ -1,3 +1,13 @@
+---
+title: Sambal Joelid AI Service
+emoji: 🌶️
+colorFrom: red
+colorTo: yellow
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # API ML Sambal Joelid (Cervino)
 **Layanan AI lengkap**: Prediksi Stok ML + Narasi Gemini + Intent & RAG Chatbot
 
@@ -7,6 +17,10 @@
 3. **Intent & RAG Chatbot** (`POST /api/v1/intent`, `/api/v1/chat`, `GET /api/v1/rag/status`) - Chatbot stateless dengan RAG lightweight (TF-IDF hybrid)
 
 ## Setup
+Panduan backend: [Integrasi Express](docs/EXPRESS_INTEGRATION.md).
+Deploy dan handover: [Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md).
+Smoke test setelah server berjalan: `python scripts/smoke_test.py --api-key KEY`.
+
 1. **Copy model files** ke `models/`: `meta.json`, `forecast_model_v2_1_lgb`, `v2_2_rf`, `v2_3_et`, `forecast_model_q80_v2`, `forecast_model_q90_v2` (.joblib).
 2. **Copy knowledge base** ke `knowledge/`: `menu_katalog.json`, `outlet_faq.json`, `sop_stok_operasional.json` (sudah tersedia di repo).
 3. **Install dependencies**: `pip install -r requirements-dev.txt`

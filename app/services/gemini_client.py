@@ -1,7 +1,15 @@
 """Client untuk Google Gemini API."""
 import logging
 import os
+import math
+import re
 from typing import Optional
+
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:
+    genai = types = None
 
 log = logging.getLogger("forecast")
 
@@ -20,9 +28,15 @@ class GeminiService:
     
     def __init__(self):
         self._api_key: Optional[str] = os.environ.get("GEMINI_API_KEY", "").strip() or None
-        self._model_name: str = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-exp").strip()
+        self._model_name: str = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         self._client = None
-        self._timeout = 30  # seconds
+        try:
+            self._timeout = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "30"))
+            if not math.isfinite(self._timeout) or self._timeout < 0.001:
+                raise ValueError
+        except ValueError:
+            self._timeout = 30
+            log.warning("GEMINI_TIMEOUT_SECONDS tidak valid; memakai 30 detik")
         
         if not self._api_key:
             log.warning("GEMINI_API_KEY tidak diset; layanan narasi dan chatbot tidak akan tersedia")
@@ -39,19 +53,26 @@ class GeminiService:
         
         if self._client is None:
             try:
-                from google import genai
-                from google.genai import types
-                
-                client = genai.Client(api_key=self._api_key)
+                if genai is None:
+                    raise ImportError("google-genai belum terpasang")
+                client = genai.Client(
+                    api_key=self._api_key,
+                    http_options=types.HttpOptions(timeout=int(self._timeout * 1000)),
+                )
                 self._client = client
                 self._types = types
-                log.info(f"Gemini client diinisialisasi dengan model {self._model_name}")
+                log.info("Gemini client diinisialisasi")
             except ImportError as e:
-                raise GeminiServiceError(f"Gagal import google.genai: {e}")
+                raise GeminiServiceError(self._sanitize(f"Gagal import google.genai: {e}")) from None
             except Exception as e:
-                raise GeminiServiceError(f"Gagal inisialisasi Gemini client: {e}")
+                raise GeminiServiceError(self._sanitize(f"Gagal inisialisasi Gemini client: {e}")) from None
         
         return self._client
+
+    def _sanitize(self, message: str) -> str:
+        if self._api_key:
+            message = message.replace(self._api_key, "***")
+        return message[:200]
     
     def generate_text(
         self, 
@@ -83,11 +104,9 @@ class GeminiService:
                     temperature=temperature,
                     max_output_tokens=2048,
                 ),
-                # Timeout diterapkan via request options
-                timeout=self._timeout,
             )
             
-            if not response.text:
+            if not response.text or not response.text.strip():
                 raise GeminiServiceError("Gemini mengembalikan response kosong")
             
             return response.text.strip()
@@ -95,8 +114,8 @@ class GeminiService:
         except GeminiServiceError:
             raise
         except Exception as e:
-            log.error(f"Gemini API error: {type(e).__name__}: {str(e)[:200]}")
-            raise GeminiServiceError(f"Gagal generate text: {type(e).__name__}")
+            log.error("Gemini API error: %s", self._sanitize(str(e)))
+            raise GeminiServiceError(f"Gagal generate text: {type(e).__name__}") from None
     
     def generate_json(
         self, 
@@ -129,7 +148,6 @@ class GeminiService:
                     max_output_tokens=2048,
                     response_mime_type="application/json",
                 ),
-                timeout=self._timeout,
             )
             
             if not response.text:
@@ -138,9 +156,11 @@ class GeminiService:
             # Parse JSON
             import json
             try:
-                data = json.loads(response.text)
+                text = response.text.strip()
+                fence = re.fullmatch(r"```(?:json)?\s*\n?(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
+                data = json.loads(fence.group(1) if fence else text)
             except json.JSONDecodeError as e:
-                raise GeminiServiceError(f"Response bukan JSON valid: {e}")
+                raise GeminiServiceError("Response bukan JSON valid") from None
             
             # Pastikan hasilnya dict (object), bukan array atau primitif
             if not isinstance(data, dict):
@@ -151,5 +171,5 @@ class GeminiService:
         except GeminiServiceError:
             raise
         except Exception as e:
-            log.error(f"Gemini API error: {type(e).__name__}: {str(e)[:200]}")
-            raise GeminiServiceError(f"Gagal generate JSON: {type(e).__name__}")
+            log.error("Gemini API error: %s", self._sanitize(str(e)))
+            raise GeminiServiceError(f"Gagal generate JSON: {type(e).__name__}") from None

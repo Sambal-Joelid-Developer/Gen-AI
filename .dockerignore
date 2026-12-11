@@ -5,3 +5,17 @@ __pycache__
 tests/data
 .git
 *.zip
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+**/node_modules
+tests
+docs
+examples
+.gitignore
+.coverage
+htmlcov
+*.log

@@ -91,7 +91,7 @@ class IntentService:
         # Pattern: angka + komoditas atau komoditas + angka
         for item in komoditas:
             # Cari semua alias
-            aliases = ITEM_ALIASES.get(item, [item])
+            aliases = sorted(set(ITEM_ALIASES.get(item, []) + [item]), key=len, reverse=True)
             
             for alias in aliases:
                 # Pattern: "2 ayam" atau "ayam 2"
@@ -160,7 +160,7 @@ class IntentService:
         if any(kw in pesan_lower for kw in ["lokasi", "alamat", "dimana", "jam buka", "buka jam", "bayar", "pembayaran"]):
             intent_scores["tanya_info_outlet"] += 0.4
         
-        if any(kw in pesan_lower for kw in ["komplain", "keluhan", "salah", "telat", "lama", "tidak puas", "kecewa"]) or butuh_handoff:
+        if any(re.search(r"\b" + re.escape(kw) + r"\b", pesan_lower) for kw in ["komplain", "keluhan", "salah", "telat", "lama", "tidak puas", "kecewa"]) or butuh_handoff:
             intent_scores["keluhan_atau_handoff"] += 0.6
             butuh_handoff = True
         
@@ -240,12 +240,49 @@ Klasifikasikan intent dan ekstrak entitas dalam format JSON."""
         
         return system_prompt, user_prompt
     
-    def classify(self, pesan: str, riwayat: Optional[list[dict]] = None) -> dict:
+    def _clear_intent(self, pesan: str, result: dict) -> Optional[str]:
+        """Pola konservatif untuk shortcut; skor ini heuristik, bukan probabilitas."""
+        text = re.sub(r"[^\w\s]", " ", pesan.lower())
+        text = " ".join(text.split())
+        greeting = r"(?:halo|hai|hi|selamat (?:pagi|siang|sore|malam)|terima kasih|thanks)"
+        if re.fullmatch(rf"{greeting}(?: {greeting})*", text):
+            return "sapaan"
+        if re.search(r"\b(?:tidak|jangan|bukan|batal|kalau|jika|atau|tapi|dulu|bagaimana|berapa harga)\b", text):
+            return None
+        
+        # Hapus semua nama komoditas dan alias
+        remaining = text
+        aliases = set(ITEMS)
+        for values in ITEM_ALIASES.values():
+            aliases.update(values)
+        for alias in sorted(aliases, key=len, reverse=True):
+            remaining = re.sub(r"\b" + re.escape(alias) + r"\b", " ", remaining)
+        remaining = " ".join(remaining.split())  # normalize whitespace
+        words = set(remaining.split())
+        
+        orders = result["entitas"]["pesanan"]
+        order_words = {"mau", "pesan", "beli", "order", "tolong", "saya", "dan", "porsi",
+                       "goreng", "sambal", "bakar", "rebus", "dadar", "panas", "dingin"}
+        if (orders and all(item["jumlah"] > 0 for item in orders)
+                and re.search(r"\b(?:pesan|beli|order)\b", text)
+                and all(word.isdecimal() or word in order_words for word in words)):
+            return "pemesanan"
+        
+        stock_words = {"berapa", "prediksi", "stok", "forecast", "saran", "restock",
+                       "untuk", "dan", "besok", "hari", "ini", "tolong"}
+        if (re.search(r"\b(?:prediksi|forecast|restock)\b", text)
+                and result["entitas"]["komoditas"] and words <= stock_words):
+            return "tanya_stok_prediksi"
+        return None
+
+    def classify(self, pesan: str, riwayat: Optional[list[dict]] = None,
+                 izinkan_shortcut: bool = True) -> dict:
         """Klasifikasi intent dan ekstrak entitas.
         
         Args:
             pesan: Pesan user
             riwayat: History chat (list of {"role": "user"|"assistant", "content": str})
+            izinkan_shortcut: Gunakan pola eksplisit dengan confidence >= 0.85.
         
         Returns:
             Dict dengan intent, confidence, entitas, butuh_handoff_admin, sumber_klasifikasi
@@ -258,6 +295,12 @@ Klasifikasikan intent dan ekstrak entitas dalam format JSON."""
         
         # Jika trigger handoff keras, langsung return
         if rule_result["butuh_handoff_admin"]:
+            return rule_result
+
+        clear_intent = self._clear_intent(pesan, rule_result)
+        if izinkan_shortcut and clear_intent:
+            rule_result["intent"] = clear_intent
+            rule_result["confidence"] = 0.9
             return rule_result
         
         # Jika Gemini tidak dikonfigurasi, return rule-based

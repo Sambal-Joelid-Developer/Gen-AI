@@ -17,6 +17,7 @@ from .predictor import Predictor
 from .schemas import (
     ChatRequest,
     ChatResponse,
+    ErrorResponse,
     ForecastRequest,
     ForecastResponse,
     HasilKomoditas,
@@ -43,6 +44,12 @@ KNOWLEDGE_DIR = os.environ.get("KNOWLEDGE_DIR")  # None = default ke knowledge/ 
 SERING_HABIS_MIN_HARI = int(os.environ.get("SERING_HABIS_MIN_HARI", 3))   # ASUMSI: >= 3 dari 14 hari; konfirmasi ke tim
 
 STATE: dict = {"predictor": None, "error": None, "gemini": None, "narrative": None, "rag": None, "intent": None, "chatbot": None}
+
+ERROR_RESPONSES = {
+    401: {"model": ErrorResponse, "description": "API key tidak valid atau tidak dikirim."},
+    422: {"model": ErrorResponse, "description": "Format request tidak valid atau data riwayat kurang."},
+    503: {"model": ErrorResponse, "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia."},
+}
 
 
 @asynccontextmanager
@@ -105,12 +112,12 @@ Layanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joel
 - RAG lightweight dengan TF-IDF hybrid (word + char n-grams)
 - Knowledge base: 30 menu, FAQ outlet, SOP operasional
 - Stateless chatbot dengan konteks live dari Express
-- Anti-halusinasi: validasi ketat terhadap dokumen RAG
+- Jawaban berbasis konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh
 - Fallback deterministik tanpa Gemini
 
 ## 🔐 Autentikasi
 
-Semua endpoint (kecuali `/health` dan `/docs`) memerlukan API key via header:
+Endpoint `/api/v1/*` memerlukan API key; `/`, `/health`, `/docs`, `/redoc`, dan `/openapi.json` bersifat publik:
 
 ```
 X-API-Key: your-api-key-here
@@ -141,8 +148,15 @@ Kode error yang mungkin:
 - Swagger UI: `/docs` (halaman ini)
 - ReDoc: `/redoc`
 - OpenAPI Schema: `/openapi.json`
+- Status layanan: `/health`
     """,
     lifespan=lifespan,
+    swagger_ui_parameters={
+        "persistAuthorization": True,
+        "displayRequestDuration": True,
+        "docExpansion": "list",
+        "defaultModelsExpandDepth": 1,
+    },
     openapi_tags=[
         {"name": "Health", "description": "Health check dan status sistem"},
         {"name": "Forecast", "description": "Prediksi stok ML dengan ensemble model"},
@@ -335,6 +349,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
 - **503 AUTH_BELUM_DIKONFIGURASI**: Server belum setup API key
     """,
     responses={
+        **ERROR_RESPONSES,
         200: {
             "description": "Prediksi berhasil",
             "content": {
@@ -369,6 +384,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
             }
         },
         401: {
+            "model": ErrorResponse,
             "description": "API key tidak valid",
             "content": {
                 "application/json": {
@@ -382,6 +398,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
             }
         },
         422: {
+            "model": ErrorResponse,
             "description": "Data tidak valid",
             "content": {
                 "application/json": {
@@ -414,6 +431,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
         },
         503: {
             "description": "API key belum dikonfigurasi",
+            "model": ErrorResponse,
             "content": {
                 "application/json": {
                     "example": {
@@ -532,6 +550,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
 - Narasi tetap akurat karena statistik dihitung di Python, bukan dari LLM
     """,
     responses={
+        **ERROR_RESPONSES,
         200: {
             "description": "Narasi berhasil di-generate",
             "content": {
@@ -583,6 +602,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
         },
         401: {
             "description": "API key tidak valid",
+            "model": ErrorResponse,
             "content": {
                 "application/json": {
                     "example": {
@@ -596,6 +616,7 @@ Memerlukan header `X-API-Key` dengan API key yang valid.
         },
         422: {
             "description": "Data tidak valid",
+            "model": ErrorResponse,
             "content": {
                 "application/json": {
                     "example": {
@@ -659,7 +680,7 @@ def generate_narrative(req: NarrativeRequest):
     description="""
 Klasifikasi intent dari pesan user dengan ekstraksi entitas.
 
-## ?? Intent yang Didukung
+## Intent yang Didukung
 1. **sapaan** - Salam, pembuka, terima kasih
 2. **tanya_menu** - Tanya daftar menu, harga, rekomendasi
 3. **pemesanan** - Niat pesan/beli, menyebut jumlah item
@@ -668,20 +689,21 @@ Klasifikasi intent dari pesan user dengan ekstraksi entitas.
 6. **keluhan_atau_handoff** - Komplain, pesanan salah, minta admin
 7. **di_luar_cakupan** - Topik di luar Sambal Joelid
 
-## ?? Ekstraksi Entitas
+## Ekstraksi Entitas
 - Komoditas yang disebutkan (fuzzy matching dengan 30 menu)
 - Jumlah pesanan (misal: "2 ayam", "nasi 3")
 - Cabang dan tanggal (jika disebutkan)
 
-## ?? Hybrid Approach
+## Klasifikasi Hybrid
 - Rule-based dengan fuzzy matching untuk performa cepat
 - Gemini AI untuk klasifikasi kompleks (jika tersedia)
 - Fallback deterministik jika Gemini tidak tersedia
 
-## ?? Autentikasi
+## Autentikasi
 Memerlukan header `X-API-Key` dengan API key yang valid.
     """,
     responses={
+        **ERROR_RESPONSES,
         200: {
             "description": "Intent berhasil diklasifikasi",
             "content": {
@@ -718,7 +740,7 @@ def classify_intent(req: IntentRequest):
             content={"error": {"kode": "SERVICE_UNAVAILABLE", "pesan": "Intent service belum tersedia"}}
         )
     
-    result = intent_service.classify(req.pesan, req.riwayat_chat)
+    result = intent_service.classify(req.pesan, [msg.model_dump() for msg in req.riwayat_chat])
     
     log.info("intent classified: %s (confidence=%.2f, source=%s)",
              result["intent"], result["confidence"], result["sumber_klasifikasi"])
@@ -732,6 +754,7 @@ def classify_intent(req: IntentRequest):
     dependencies=[Depends(verify_api_key)],
     tags=["Chatbot"],
     summary="Status RAG knowledge base",
+    responses=ERROR_RESPONSES,
     description="""
 Cek status RAG service dan knowledge base yang dimuat.
 
@@ -769,31 +792,33 @@ def rag_status():
     description="""
 Chatbot stateless dengan RAG untuk menjawab pertanyaan tentang Sambal Joelid.
 
-## ?? Fitur
+## Fitur
 - **Intent detection** otomatis untuk routing percakapan
 - **RAG retrieval** dari knowledge base (menu, FAQ outlet, SOP operasional)
 - **Konteks live** dari Express (harga, stok, promo hari ini)
-- **Anti-halusinasi** dengan validasi ketat terhadap dokumen RAG
+- **Grounding** dari konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh
 - **Stateless** - riwayat chat dikirim oleh client
 
-## ?? Knowledge Base
+## Knowledge Base
 - 30 menu dengan alias dan kategori
 - FAQ outlet (lokasi, jam buka, cara pesan, pembayaran)
 - SOP stok operasional (cara kerja model, interpretasi hasil)
 
-## ?? Mode
+## Mode
 - **pelanggan**: Jawaban ramah, customer-facing
 - **operasional**: Jawaban detail untuk staf/manajer
 
-## ?? Autentikasi
+## Autentikasi
 Memerlukan header `X-API-Key` dengan API key yang valid.
 
-## ?? Catatan
+## Catatan
 - Jika `butuh_handoff_admin=true`, Express harus route ke CS manusia
 - Prediksi stok bukan stok aktual
 - Harga dari `konteks_katalog` prioritas tertinggi
+- Mode operasional bukan otorisasi; Express wajib memvalidasi akses staf.
     """,
     responses={
+        **ERROR_RESPONSES,
         200: {
             "description": "Chatbot berhasil menjawab",
             "content": {
