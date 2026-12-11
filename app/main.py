@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import features as F
 from .auth import AuthError, verify_api_key
+from . import narasi
 from .predictor import Predictor
 from .schemas import (
     ChatRequest,
@@ -872,3 +873,6 @@ def chat(req: ChatRequest):
              result["intent"], result["confidence"], result["sumber_jawaban"], result["butuh_handoff_admin"])
     
     return ChatResponse(**result)
+
+
+app.include_router(narasi.router, tags=["Narrative"], dependencies=[Depends(verify_api_key)])

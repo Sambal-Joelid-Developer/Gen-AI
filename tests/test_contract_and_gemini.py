@@ -1,4 +1,6 @@
 """Kontrak OpenAPI dan SDK Gemini: seluruh panggilan AI di-mock."""
+import json
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -11,6 +13,7 @@ from app.services.gemini_client import GeminiService, GeminiServiceError
 
 
 PROTECTED = {
+    "/api/v1/narasi": "post",
     "/api/v1/forecast": "post", "/api/v1/forecast/narrative": "post",
     "/api/v1/intent": "post", "/api/v1/chat": "post", "/api/v1/rag/status": "get",
 }
@@ -38,6 +41,11 @@ def test_openapi_contract(client):
         for status in ("401", "422", "503"):
             assert operation["responses"][status]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
     assert not schema["paths"]["/health"]["get"].get("security")
+
+
+def test_static_openapi_matches_runtime(client):
+    snapshot = Path(__file__).resolve().parents[1] / "docs" / "openapi.json"
+    assert json.loads(snapshot.read_text(encoding="utf-8")) == client.get("/openapi.json").json()
 
 
 def test_swagger_configuration(client):

@@ -40,6 +40,7 @@ Riwayat chat dikelola Express, bukan disimpan layanan AI.
 | GET | `/health` | Tidak ada | 60s |
 | GET | `/docs`, `/redoc`, `/openapi.json` | Tidak ada | 20s |
 | POST | `/api/v1/forecast` | X-API-Key, Content-Type: application/json | 60s |
+| POST | `/api/v1/narasi` | Sama | 35s (rekomendasi untuk kontrak tim; belum ada helper khusus di client contoh) |
 | POST | `/api/v1/forecast/narrative` | Sama | 35s |
 | POST | `/api/v1/intent` | Sama | 20s |
 | POST | `/api/v1/chat` | Sama | 35s |
@@ -51,6 +52,12 @@ Total waktu maksimal dua percobaan + jeda; timeout/network error tidak di-retry.
 Retry generasi dapat memakai kuota Gemini tambahan walau API ini tidak membuat pesanan.
 
 `GEMINI_TIMEOUT_SECONDS=30` di FastAPI berlaku per panggilan SDK, bukan deadline seluruh endpoint.
+Khusus `/api/v1/narasi`, timeout REST memakai `GEMINI_TIMEOUT=20` secara independen.
+Kontrak ini menerima respons forecast utuh dan menghasilkan respons datar
+`{ringkasan, rekomendasi, cabang, tanggal, sumber, model}`; bukan alias respons
+`/api/v1/forecast/narrative`. Endpoint narrative menolak field ekstra:
+petakan `cabang`, `tanggal`, `target_layanan`, `fallback`, `hasil` dari forecast,
+tanpa `versi_model`, `alasan_fallback`, atau `narasi`. Detail: [Kontrak API](KONTRAK_API.md).
 Chat dapat memanggil Gemini dua kali berurutan; default client 35s bisa habis lebih dahulu.
 Intent 20s juga lebih pendek dari timeout Gemini. Override bila diperlukan:
 `chat(payload, 75000)` atau `classifyIntent(payload, 35000)`.

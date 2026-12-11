@@ -1,20 +1,55 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Sambal Joelid - API Prediksi Stok",
-    "version": "1.0.0"
+    "title": "Sambal Joelid AI Service",
+    "description": "\n# Layanan AI Terintegrasi untuk Sambal Joelid\n\nLayanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joelid:\n\n## 🎯 Fitur Utama\n\n### 1. Prediksi Stok ML (Tersedia)\n- Prediksi pemakaian komoditas per cabang menggunakan ensemble model (LightGBM + RF + ET)\n- Rekomendasi stok pengaman dengan target service level 80% atau 90%\n- Deteksi komoditas yang sering habis stok\n- Fallback otomatis ke baseline jika model gagal\n\n### 2. Narasi Bisnis Gemini (Tersedia - Fase 2)\n- Generate narasi bisnis dari hasil prediksi dengan Gemini AI\n- Statistik deterministik dan prioritas restock otomatis\n- Anti-halusinasi: validasi ketat nama komoditas dan angka\n- Fallback template jika Gemini tidak tersedia atau error\n- Tiga gaya bahasa: ringkas, operasional, eksekutif\n\n### 3. Intent & RAG Chatbot (Tersedia - Fase 3)\n- Deteksi intent (sapaan, tanya menu, pemesanan, stok, outlet, komplain)\n- RAG lightweight dengan TF-IDF hybrid (word + char n-grams)\n- Knowledge base: 30 menu, FAQ outlet, SOP operasional\n- Stateless chatbot dengan konteks live dari Express\n- Jawaban berbasis konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh\n- Fallback deterministik tanpa Gemini\n\n## 🔐 Autentikasi\n\nEndpoint `/api/v1/*` memerlukan API key; `/`, `/health`, `/docs`, `/redoc`, dan `/openapi.json` bersifat publik:\n\n```\nX-API-Key: your-api-key-here\n```\n\nGunakan tombol **Authorize** 🔓 di bawah ini untuk memasukkan API key Anda.\n\n## 📋 Format Error Standar\n\nSemua error dikembalikan dalam format JSON:\n```json\n{\n  \"error\": {\n    \"kode\": \"KODE_ERROR\",\n    \"pesan\": \"Deskripsi error\",\n    \"field_tambahan\": \"jika ada\"\n  }\n}\n```\n\nKode error yang mungkin:\n- `TIDAK_BERWENANG` (401): API key tidak valid\n- `REQUEST_TIDAK_VALID` (422): Format request salah\n- `DATA_KURANG` (422): Data riwayat tidak lengkap\n- `AUTH_BELUM_DIKONFIGURASI` (503): Server belum setup API key\n\n## 📚 Dokumentasi\n- Swagger UI: `/docs` (halaman ini)\n- ReDoc: `/redoc`\n- OpenAPI Schema: `/openapi.json`\n- Status layanan: `/health`\n    ",
+    "version": "2.0.0"
   },
   "paths": {
     "/health": {
       "get": {
-        "summary": "Health",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Health check",
+        "description": "Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).\n\n**Response 200 (OK):**\n- `status`: \"ok\" jika model berhasil dimuat\n- `versi_model`: Versi model ML yang aktif (misal: \"v2\")\n- `komponen`: Daftar nama file komponen model\n- `jumlah_fitur`: Jumlah fitur yang digunakan model\n- `layanan_ai`: Status layanan AI tambahan (Gemini, dll)\n\n**Response 503 (Service Unavailable):**\n- `status`: \"model_tidak_dimuat\"\n- `error`: Deskripsi error saat memuat model\n- Catatan: Layanan tetap dapat melayani `/forecast` dengan fallback baseline",
         "operationId": "health_health_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Layanan sehat, model dimuat",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {},
+                "example": {
+                  "status": "ok",
+                  "versi_model": "v2",
+                  "komponen": [
+                    "forecast_model_v2_1_lgb.joblib",
+                    "forecast_model_v2_2_rf.joblib",
+                    "forecast_model_v2_3_et.joblib"
+                  ],
+                  "jumlah_fitur": 41,
+                  "layanan_ai": {
+                    "gemini": true
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model gagal dimuat (fallback tetap tersedia)",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "model_tidak_dimuat",
+                  "error": "FileNotFoundError: meta.json tidak ditemukan",
+                  "versi_model": "",
+                  "komponen": [],
+                  "jumlah_fitur": 0,
+                  "layanan_ai": {
+                    "gemini": false
+                  }
+                }
               }
             }
           }
@@ -23,7 +58,11 @@
     },
     "/api/v1/forecast": {
       "post": {
-        "summary": "Forecast",
+        "tags": [
+          "Forecast"
+        ],
+        "summary": "Prediksi stok komoditas",
+        "description": "Prediksi pemakaian dan saran stok untuk 30 komoditas pada tanggal tertentu.\n\n## 📊 Input\n- **Riwayat komoditas**: Data pemakaian dan harga historis (minimal 28 hari)\n- **Riwayat harian**: Jumlah pelanggan online (opsional)\n- **Target service level**: 0.8 (80%) atau 0.9 (90%)\n- **Harga target**: Harga komoditas pada tanggal prediksi (default: harga terakhir)\n- **Hari habis**: Jumlah hari habis dalam 14 hari terakhir per komoditas (opsional)\n\n## 🎯 Output\n- **Prediksi**: Estimasi pemakaian per komoditas\n- **Saran stok**: Rekomendasi jumlah stok dengan safety stock\n- **Sering habis**: Flag komoditas yang sering habis (jika data hari_habis_14 dikirim)\n- **Sumber**: \"model\" (prediksi ML) atau \"baseline\" (fallback)\n- **Fallback**: True jika model error, menggunakan baseline rata-rata 28 hari\n\n## 🔑 Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## ⚠️ Error yang Mungkin\n- **401 TIDAK_BERWENANG**: API key tidak valid\n- **422 REQUEST_TIDAK_VALID**: Format request salah (validasi Pydantic)\n- **422 DATA_KURANG**: Riwayat tidak lengkap (menu kurang, tanggal berlubang, < 28 hari)\n- **503 AUTH_BELUM_DIKONFIGURASI**: Server belum setup API key",
         "operationId": "forecast_api_v1_forecast_post",
         "requestBody": {
           "content": {
@@ -37,21 +76,542 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Prediksi berhasil",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ForecastResponse"
+                },
+                "example": {
+                  "cabang": "Cervino",
+                  "tanggal": "2026-11-01",
+                  "versi_model": "v2",
+                  "target_layanan": 0.8,
+                  "fallback": false,
+                  "hasil": [
+                    {
+                      "komoditas": "nasi",
+                      "prediksi": 42.5,
+                      "saran_stok": 48,
+                      "sering_habis": false,
+                      "sumber": "model"
+                    },
+                    {
+                      "komoditas": "ayam",
+                      "prediksi": 15.2,
+                      "saran_stok": 18,
+                      "sering_habis": true,
+                      "sumber": "model"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "kode": "TIDAK_BERWENANG",
+                    "pesan": "API key tidak valid."
+                  }
                 }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Data tidak valid",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Format request tidak valid",
+                    "value": {
+                      "error": {
+                        "kode": "REQUEST_TIDAK_VALID",
+                        "pesan": "Format request tidak valid.",
+                        "rincian": [
+                          {
+                            "lokasi": "tanggal",
+                            "pesan": "Input should be a valid date"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "data_kurang": {
+                    "summary": "Data riwayat tidak lengkap",
+                    "value": {
+                      "error": {
+                        "kode": "DATA_KURANG",
+                        "pesan": "Riwayat minimal 28 hari sebelum tanggal prediksi.",
+                        "hari_tersedia": 20
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "API key belum dikonfigurasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "kode": "AUTH_BELUM_DIKONFIGURASI",
+                    "pesan": "API_KEY belum dikonfigurasi pada server."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/forecast/narrative": {
+      "post": {
+        "tags": [
+          "Narrative"
+        ],
+        "summary": "Generate narasi AI dari hasil prediksi",
+        "description": "Generate narasi bisnis berbahasa Indonesia dari hasil prediksi stok menggunakan Gemini AI.\n\n## 📝 Fitur\n- **Statistik deterministik**: Dihitung 100% akurat di Python (bukan dari LLM)\n- **Anti-halusinasi**: Validasi ketat nama komoditas dan angka terhadap input\n- **Fallback template**: Jika Gemini tidak tersedia atau error, gunakan template deterministik\n- **Tiga gaya bahasa**: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)\n\n## 📊 Input\nKirim hasil prediksi dari endpoint `/api/v1/forecast` beserta konteks tambahan.\n\n## 🎯 Output\n- **Ringkasan**: 2-3 kalimat eksekutif untuk manajer outlet\n- **Prioritas restock**: Daftar komoditas prioritas dengan alasan\n- **Peringatan stok**: Item sering habis, baseline, atau buffer tinggi\n- **Rekomendasi operasional**: 3-5 poin aksi konkret untuk tim\n- **Statistik**: Total prediksi, jumlah sering habis, top komoditas\n\n## 🔑 Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## ⚠️ Catatan\n- Jika `GEMINI_API_KEY` tidak diset, otomatis menggunakan template fallback\n- Narasi tetap akurat karena statistik dihitung di Python, bukan dari LLM",
+        "operationId": "generate_narrative_api_v1_forecast_narrative_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NarrativeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Narasi berhasil di-generate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeResponse"
+                },
+                "example": {
+                  "cabang": "Cervino",
+                  "tanggal": "2026-11-01",
+                  "target_layanan": 0.8,
+                  "gaya_bahasa": "operasional",
+                  "statistik": {
+                    "total_komoditas": 30,
+                    "total_prediksi": 450.5,
+                    "total_saran_stok": 520,
+                    "jumlah_sering_habis": 3,
+                    "jumlah_pakai_baseline": 2,
+                    "top_komoditas": [
+                      "nasi",
+                      "ayam",
+                      "cumi",
+                      "tahu",
+                      "tempe"
+                    ]
+                  },
+                  "narasi": {
+                    "ringkasan": "Total kebutuhan stok 520 unit untuk 30 komoditas. Perhatikan 3 item sering habis stok.",
+                    "prioritas_restock": [
+                      {
+                        "komoditas": "nasi",
+                        "prediksi": 42.5,
+                        "saran_stok": 48,
+                        "alasan": "Kebutuhan tertinggi (48 unit)"
+                      },
+                      {
+                        "komoditas": "ayam",
+                        "prediksi": 15.2,
+                        "saran_stok": 18,
+                        "alasan": "Sering habis stok"
+                      }
+                    ],
+                    "peringatan_stok": [
+                      "Komoditas sering habis: ayam, cumi, tahu"
+                    ],
+                    "rekomendasi_operasional": [
+                      "Prioritaskan belanja nasi (kebutuhan tertinggi)",
+                      "Cek stok komoditas sering habis sebelum jam operasional",
+                      "Koordinasi dengan supplier untuk komoditas prioritas tinggi"
+                    ],
+                    "sumber_narasi": "gemini",
+                    "model_ai": "gemini-2.0-flash-exp"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "kode": "TIDAK_BERWENANG",
+                    "pesan": "API key tidak valid."
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Data tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "kode": "REQUEST_TIDAK_VALID",
+                    "pesan": "Format request tidak valid.",
+                    "rincian": [
+                      {
+                        "lokasi": "hasil",
+                        "pesan": "List should have at least 1 item"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/intent": {
+      "post": {
+        "tags": [
+          "Chatbot"
+        ],
+        "summary": "Klasifikasi intent pesan user",
+        "description": "Klasifikasi intent dari pesan user dengan ekstraksi entitas.\n\n## Intent yang Didukung\n1. **sapaan** - Salam, pembuka, terima kasih\n2. **tanya_menu** - Tanya daftar menu, harga, rekomendasi\n3. **pemesanan** - Niat pesan/beli, menyebut jumlah item\n4. **tanya_stok_prediksi** - Tanya prediksi stok, saran restock\n5. **tanya_info_outlet** - Lokasi, jam buka, cara pesan, pembayaran\n6. **keluhan_atau_handoff** - Komplain, pesanan salah, minta admin\n7. **di_luar_cakupan** - Topik di luar Sambal Joelid\n\n## Ekstraksi Entitas\n- Komoditas yang disebutkan (fuzzy matching dengan 30 menu)\n- Jumlah pesanan (misal: \"2 ayam\", \"nasi 3\")\n- Cabang dan tanggal (jika disebutkan)\n\n## Klasifikasi Hybrid\n- Rule-based dengan fuzzy matching untuk performa cepat\n- Gemini AI untuk klasifikasi kompleks (jika tersedia)\n- Fallback deterministik jika Gemini tidak tersedia\n\n## Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.",
+        "operationId": "classify_intent_api_v1_intent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Intent berhasil diklasifikasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntentResponse"
+                },
+                "example": {
+                  "intent": "pemesanan",
+                  "confidence": 0.85,
+                  "entitas": {
+                    "komoditas": [
+                      "ayam",
+                      "nasi"
+                    ],
+                    "pesanan": [
+                      {
+                        "komoditas": "ayam",
+                        "jumlah": 2
+                      },
+                      {
+                        "komoditas": "nasi",
+                        "jumlah": 1
+                      }
+                    ]
+                  },
+                  "butuh_handoff_admin": false,
+                  "sumber_klasifikasi": "gemini",
+                  "model_ai": "gemini-2.0-flash-exp"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid atau tidak dikirim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Format request tidak valid atau data riwayat kurang.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rag/status": {
+      "get": {
+        "tags": [
+          "Chatbot"
+        ],
+        "summary": "Status RAG knowledge base",
+        "description": "Cek status RAG service dan knowledge base yang dimuat.\n\nMenampilkan informasi tentang:\n- Kesiapan RAG service\n- Jumlah dokumen yang dimuat\n- Daftar file sumber (JSON)\n- Kategori dokumen yang tersedia\n\nGunakan endpoint ini untuk memastikan knowledge base sudah dimuat dengan benar.",
+        "operationId": "rag_status_api_v1_rag_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RAGStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid atau tidak dikirim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Format request tidak valid atau data riwayat kurang.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/chat": {
+      "post": {
+        "tags": [
+          "Chatbot"
+        ],
+        "summary": "Chatbot dengan RAG dan intent detection",
+        "description": "Chatbot stateless dengan RAG untuk menjawab pertanyaan tentang Sambal Joelid.\n\n## Fitur\n- **Intent detection** otomatis untuk routing percakapan\n- **RAG retrieval** dari knowledge base (menu, FAQ outlet, SOP operasional)\n- **Konteks live** dari Express (harga, stok, promo hari ini)\n- **Grounding** dari konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh\n- **Stateless** - riwayat chat dikirim oleh client\n\n## Knowledge Base\n- 30 menu dengan alias dan kategori\n- FAQ outlet (lokasi, jam buka, cara pesan, pembayaran)\n- SOP stok operasional (cara kerja model, interpretasi hasil)\n\n## Mode\n- **pelanggan**: Jawaban ramah, customer-facing\n- **operasional**: Jawaban detail untuk staf/manajer\n\n## Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## Catatan\n- Jika `butuh_handoff_admin=true`, Express harus route ke CS manusia\n- Prediksi stok bukan stok aktual\n- Harga dari `konteks_katalog` prioritas tertinggi\n- Mode operasional bukan otorisasi; Express wajib memvalidasi akses staf.",
+        "operationId": "chat_api_v1_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Chatbot berhasil menjawab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                },
+                "example": {
+                  "jawaban": "Menu yang tersedia: Ayam goreng Rp 25.000, Nasi putih Rp 5.000, Cumi goreng Rp 30.000. Untuk pemesanan, silakan langsung ke kasir atau hubungi outlet kami.",
+                  "intent": "tanya_menu",
+                  "confidence": 0.92,
+                  "entitas": {
+                    "komoditas": [
+                      "ayam",
+                      "nasi",
+                      "cumi"
+                    ],
+                    "pesanan": [],
+                    "cabang": "Cervino"
+                  },
+                  "butuh_handoff_admin": false,
+                  "sumber_rag": [
+                    {
+                      "id": "menu_ayam",
+                      "judul": "Ayam Goreng / Ayam Sambal",
+                      "kategori": "lauk",
+                      "sumber_file": "menu_katalog.json",
+                      "skor": 0.85,
+                      "cuplikan": "Ayam goreng atau ayam dengan sambal pedas khas..."
+                    }
+                  ],
+                  "sumber_jawaban": "gemini_rag",
+                  "model_ai": "gemini-2.0-flash-exp"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid atau tidak dikirim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Format request tidak valid atau data riwayat kurang.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/narasi": {
+      "post": {
+        "tags": [
+          "Narrative"
+        ],
+        "summary": "Narasi",
+        "operationId": "narasi_api_v1_narasi_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NarasiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarasiResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid atau tidak dikirim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Format request tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Autentikasi belum dikonfigurasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -67,6 +627,365 @@
   },
   "components": {
     "schemas": {
+      "ChatRequest": {
+        "properties": {
+          "pesan": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Pesan",
+            "description": "Pesan user"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "pelanggan",
+              "operasional"
+            ],
+            "title": "Mode",
+            "description": "Mode chatbot: pelanggan (customer-facing) atau operasional (untuk staf)",
+            "default": "pelanggan"
+          },
+          "cabang": {
+            "type": "string",
+            "title": "Cabang",
+            "description": "Nama cabang",
+            "default": "Cervino"
+          },
+          "riwayat_chat": {
+            "items": {
+              "$ref": "#/components/schemas/PesanChat"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Riwayat Chat",
+            "description": "Riwayat percakapan (maksimal 20 pesan)"
+          },
+          "konteks_katalog": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KonteksKatalogItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Konteks Katalog",
+            "description": "Katalog menu dan harga live dari Express (prioritas tinggi)"
+          },
+          "konteks_stok": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HasilKomoditas"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Konteks Stok",
+            "description": "Hasil prediksi stok dari endpoint forecast (jika user tanya stok)"
+          },
+          "konteks_tambahan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Konteks Tambahan",
+            "description": "Konteks tambahan dari Express (misal: promo hari ini, event khusus)"
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "description": "Jumlah dokumen RAG yang di-retrieve",
+            "default": 4
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pesan"
+        ],
+        "title": "ChatRequest",
+        "description": "Request untuk chatbot.",
+        "example": {
+          "cabang": "Cervino",
+          "konteks_katalog": [
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "tersedia": true
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "tersedia": true
+            }
+          ],
+          "mode": "pelanggan",
+          "pesan": "Halo, mau pesan 2 ayam goreng dan 1 nasi",
+          "riwayat_chat": [
+            {
+              "content": "Halo",
+              "role": "user"
+            },
+            {
+              "content": "Halo! Ada yang bisa dibantu?",
+              "role": "assistant"
+            }
+          ],
+          "top_k": 4
+        }
+      },
+      "ChatResponse": {
+        "properties": {
+          "jawaban": {
+            "type": "string",
+            "title": "Jawaban",
+            "description": "Jawaban chatbot"
+          },
+          "intent": {
+            "type": "string",
+            "title": "Intent",
+            "description": "Intent terdeteksi"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "description": "Confidence intent"
+          },
+          "entitas": {
+            "$ref": "#/components/schemas/EntitasTerdeteksi",
+            "description": "Entitas yang diekstrak"
+          },
+          "butuh_handoff_admin": {
+            "type": "boolean",
+            "title": "Butuh Handoff Admin",
+            "description": "Flag untuk eskalasi ke admin"
+          },
+          "alasan_handoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alasan Handoff",
+            "description": "Alasan handoff"
+          },
+          "sumber_rag": {
+            "items": {
+              "$ref": "#/components/schemas/DokumenRAG"
+            },
+            "type": "array",
+            "title": "Sumber Rag",
+            "description": "Dokumen yang digunakan untuk grounding"
+          },
+          "sumber_jawaban": {
+            "type": "string",
+            "enum": [
+              "gemini_rag",
+              "rag_fallback",
+              "rule_based"
+            ],
+            "title": "Sumber Jawaban",
+            "description": "Sumber jawaban"
+          },
+          "model_ai": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ai",
+            "description": "Model AI yang digunakan"
+          },
+          "catatan_fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Fallback",
+            "description": "Alasan fallback jika bukan dari Gemini"
+          }
+        },
+        "type": "object",
+        "required": [
+          "jawaban",
+          "intent",
+          "confidence",
+          "entitas",
+          "butuh_handoff_admin",
+          "sumber_rag",
+          "sumber_jawaban"
+        ],
+        "title": "ChatResponse",
+        "description": "Response chatbot."
+      },
+      "DokumenRAG": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "ID dokumen"
+          },
+          "judul": {
+            "type": "string",
+            "title": "Judul",
+            "description": "Judul dokumen"
+          },
+          "kategori": {
+            "type": "string",
+            "title": "Kategori",
+            "description": "Kategori dokumen"
+          },
+          "sumber_file": {
+            "type": "string",
+            "title": "Sumber File",
+            "description": "Nama file sumber"
+          },
+          "skor": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Skor",
+            "description": "Skor relevansi"
+          },
+          "cuplikan": {
+            "type": "string",
+            "title": "Cuplikan",
+            "description": "Cuplikan konten dokumen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "judul",
+          "kategori",
+          "sumber_file",
+          "skor",
+          "cuplikan"
+        ],
+        "title": "DokumenRAG",
+        "description": "Dokumen hasil retrieval RAG."
+      },
+      "EntitasTerdeteksi": {
+        "properties": {
+          "komoditas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Komoditas",
+            "description": "Daftar komoditas yang disebutkan"
+          },
+          "pesanan": {
+            "items": {
+              "$ref": "#/components/schemas/ItemEntitas"
+            },
+            "type": "array",
+            "title": "Pesanan",
+            "description": "Item dengan jumlah pesanan"
+          },
+          "cabang": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cabang",
+            "description": "Nama cabang jika disebutkan"
+          },
+          "tanggal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tanggal",
+            "description": "Tanggal jika disebutkan (YYYY-MM-DD)"
+          }
+        },
+        "type": "object",
+        "title": "EntitasTerdeteksi",
+        "description": "Entitas yang diekstrak dari pesan user."
+      },
+      "ErrorDetail": {
+        "properties": {
+          "kode": {
+            "type": "string",
+            "title": "Kode"
+          },
+          "pesan": {
+            "type": "string",
+            "title": "Pesan"
+          },
+          "rincian": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rincian"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "kode",
+          "pesan"
+        ],
+        "title": "ErrorDetail",
+        "description": "Detail error; field tambahan DATA_KURANG tetap dipertahankan."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse"
+      },
       "ForecastRequest": {
         "properties": {
           "cabang": {
@@ -129,6 +1048,36 @@
               }
             ],
             "title": "Hari Habis 14"
+          },
+          "sertakan_narasi": {
+            "type": "boolean",
+            "title": "Sertakan Narasi",
+            "description": "Jika True, generate narasi AI dari hasil prediksi menggunakan Gemini",
+            "default": false
+          },
+          "gaya_bahasa": {
+            "type": "string",
+            "enum": [
+              "ringkas",
+              "operasional",
+              "eksekutif"
+            ],
+            "title": "Gaya Bahasa",
+            "description": "Gaya penulisan narasi: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)",
+            "default": "operasional"
+          },
+          "catatan_tambahan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Tambahan",
+            "description": "Konteks tambahan dari manajer (misal: 'Ada pesanan katering 50 porsi', 'Hari gajian')"
           }
         },
         "additionalProperties": false,
@@ -180,6 +1129,17 @@
             },
             "type": "array",
             "title": "Hasil"
+          },
+          "narasi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NarasiStok"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Narasi AI jika sertakan_narasi=True pada request"
           }
         },
         "type": "object",
@@ -192,19 +1152,6 @@
           "hasil"
         ],
         "title": "ForecastResponse"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
       },
       "HasilKomoditas": {
         "properties": {
@@ -259,6 +1206,630 @@
           "sumber"
         ],
         "title": "HasilKomoditas"
+      },
+      "IntentRequest": {
+        "properties": {
+          "pesan": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Pesan",
+            "description": "Pesan user yang akan diklasifikasi"
+          },
+          "riwayat_chat": {
+            "items": {
+              "$ref": "#/components/schemas/PesanChat"
+            },
+            "type": "array",
+            "title": "Riwayat Chat",
+            "description": "Riwayat chat untuk konteks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pesan"
+        ],
+        "title": "IntentRequest",
+        "description": "Request untuk klasifikasi intent.",
+        "example": {
+          "pesan": "Mau pesan 2 ayam dan 1 es teh manis",
+          "riwayat_chat": []
+        }
+      },
+      "IntentResponse": {
+        "properties": {
+          "intent": {
+            "type": "string",
+            "title": "Intent",
+            "description": "Intent terdeteksi"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "description": "Confidence score"
+          },
+          "entitas": {
+            "$ref": "#/components/schemas/EntitasTerdeteksi",
+            "description": "Entitas yang diekstrak"
+          },
+          "butuh_handoff_admin": {
+            "type": "boolean",
+            "title": "Butuh Handoff Admin",
+            "description": "Apakah perlu eskalasi ke admin"
+          },
+          "alasan_handoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alasan Handoff",
+            "description": "Alasan handoff jika ada"
+          },
+          "sumber_klasifikasi": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "rule_based"
+            ],
+            "title": "Sumber Klasifikasi",
+            "description": "Sumber klasifikasi"
+          },
+          "model_ai": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ai",
+            "description": "Model AI yang digunakan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "intent",
+          "confidence",
+          "entitas",
+          "butuh_handoff_admin",
+          "sumber_klasifikasi"
+        ],
+        "title": "IntentResponse",
+        "description": "Response klasifikasi intent."
+      },
+      "ItemEntitas": {
+        "properties": {
+          "komoditas": {
+            "type": "string",
+            "title": "Komoditas",
+            "description": "Nama komoditas"
+          },
+          "jumlah": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jumlah",
+            "description": "Jumlah yang dipesan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "komoditas"
+        ],
+        "title": "ItemEntitas",
+        "description": "Item pesanan dengan jumlah."
+      },
+      "KonteksKatalogItem": {
+        "properties": {
+          "komoditas": {
+            "type": "string",
+            "title": "Komoditas",
+            "description": "Nama komoditas"
+          },
+          "harga": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harga",
+            "description": "Harga saat ini (opsional)"
+          },
+          "tersedia": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tersedia",
+            "description": "Status ketersediaan",
+            "default": true
+          },
+          "catatan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan",
+            "description": "Catatan tambahan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "komoditas"
+        ],
+        "title": "KonteksKatalogItem",
+        "description": "Item katalog menu live dari Express."
+      },
+      "NarasiRequest": {
+        "properties": {
+          "cabang": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "hasil": {
+            "items": {
+              "$ref": "#/components/schemas/HasilKomoditas"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Hasil"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cabang",
+          "tanggal",
+          "hasil"
+        ],
+        "title": "NarasiRequest"
+      },
+      "NarasiResponse": {
+        "properties": {
+          "ringkasan": {
+            "type": "string",
+            "maxLength": 800,
+            "minLength": 1,
+            "title": "Ringkasan"
+          },
+          "rekomendasi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Rekomendasi"
+          },
+          "cabang": {
+            "type": "string",
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "sumber": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "template"
+            ],
+            "title": "Sumber"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ringkasan",
+          "rekomendasi",
+          "cabang",
+          "tanggal",
+          "sumber"
+        ],
+        "title": "NarasiResponse"
+      },
+      "NarasiStok": {
+        "properties": {
+          "ringkasan": {
+            "type": "string",
+            "title": "Ringkasan",
+            "description": "Ringkasan eksekutif 2-3 kalimat untuk operasional outlet"
+          },
+          "prioritas_restock": {
+            "items": {
+              "$ref": "#/components/schemas/PrioritasRestock"
+            },
+            "type": "array",
+            "title": "Prioritas Restock",
+            "description": "Daftar komoditas prioritas restock"
+          },
+          "peringatan_stok": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Peringatan Stok",
+            "description": "Peringatan untuk komoditas sering habis, baseline/fallback, atau buffer tinggi"
+          },
+          "rekomendasi_operasional": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rekomendasi Operasional",
+            "description": "3-5 poin aksi konkret untuk belanja/persiapan"
+          },
+          "sumber_narasi": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "template_fallback"
+            ],
+            "title": "Sumber Narasi",
+            "description": "Sumber narasi"
+          },
+          "model_ai": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ai",
+            "description": "Nama model AI yang digunakan"
+          },
+          "catatan_fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Fallback",
+            "description": "Alasan fallback jika bukan dari Gemini"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ringkasan",
+          "prioritas_restock",
+          "peringatan_stok",
+          "rekomendasi_operasional",
+          "sumber_narasi"
+        ],
+        "title": "NarasiStok",
+        "description": "Narasi AI hasil prediksi stok."
+      },
+      "NarrativeRequest": {
+        "properties": {
+          "cabang": {
+            "type": "string",
+            "title": "Cabang",
+            "description": "Nama cabang",
+            "default": "Cervino"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal",
+            "description": "Tanggal prediksi"
+          },
+          "target_layanan": {
+            "type": "number",
+            "enum": [
+              0.8,
+              0.9
+            ],
+            "title": "Target Layanan",
+            "description": "Target service level",
+            "default": 0.8
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback",
+            "description": "Apakah prediksi menggunakan fallback baseline",
+            "default": false
+          },
+          "hasil": {
+            "items": {
+              "$ref": "#/components/schemas/HasilKomoditas"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Hasil",
+            "description": "Hasil prediksi stok dari endpoint forecast"
+          },
+          "gaya_bahasa": {
+            "type": "string",
+            "enum": [
+              "ringkas",
+              "operasional",
+              "eksekutif"
+            ],
+            "title": "Gaya Bahasa",
+            "description": "Gaya penulisan narasi",
+            "default": "operasional"
+          },
+          "catatan_tambahan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catatan Tambahan",
+            "description": "Konteks tambahan dari manajer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tanggal",
+          "hasil"
+        ],
+        "title": "NarrativeRequest",
+        "description": "Request untuk generate narasi dari hasil prediksi.",
+        "example": {
+          "cabang": "Cervino",
+          "catatan_tambahan": "Hari gajian, perkiraan ramai",
+          "fallback": false,
+          "gaya_bahasa": "operasional",
+          "hasil": [
+            {
+              "komoditas": "nasi",
+              "prediksi": 42.5,
+              "saran_stok": 48,
+              "sering_habis": false,
+              "sumber": "model"
+            },
+            {
+              "komoditas": "ayam",
+              "prediksi": 15.2,
+              "saran_stok": 18,
+              "sering_habis": true,
+              "sumber": "model"
+            }
+          ],
+          "tanggal": "2026-11-01",
+          "target_layanan": 0.8
+        }
+      },
+      "NarrativeResponse": {
+        "properties": {
+          "cabang": {
+            "type": "string",
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "target_layanan": {
+            "type": "number",
+            "title": "Target Layanan"
+          },
+          "gaya_bahasa": {
+            "type": "string",
+            "title": "Gaya Bahasa"
+          },
+          "statistik": {
+            "$ref": "#/components/schemas/RingkasanStatistik"
+          },
+          "narasi": {
+            "$ref": "#/components/schemas/NarasiStok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cabang",
+          "tanggal",
+          "target_layanan",
+          "gaya_bahasa",
+          "statistik",
+          "narasi"
+        ],
+        "title": "NarrativeResponse",
+        "description": "Response narasi AI untuk hasil prediksi."
+      },
+      "PesanChat": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "description": "Role pengirim pesan"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Content",
+            "description": "Isi pesan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "PesanChat",
+        "description": "Pesan dalam riwayat chat."
+      },
+      "PrioritasRestock": {
+        "properties": {
+          "komoditas": {
+            "type": "string",
+            "title": "Komoditas",
+            "description": "Nama komoditas"
+          },
+          "prediksi": {
+            "type": "number",
+            "title": "Prediksi",
+            "description": "Prediksi pemakaian"
+          },
+          "saran_stok": {
+            "type": "integer",
+            "title": "Saran Stok",
+            "description": "Saran stok yang direkomendasikan"
+          },
+          "alasan": {
+            "type": "string",
+            "title": "Alasan",
+            "description": "Alasan prioritas (misal: sering habis, pemakaian tinggi)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "komoditas",
+          "prediksi",
+          "saran_stok",
+          "alasan"
+        ],
+        "title": "PrioritasRestock",
+        "description": "Komoditas prioritas restock dengan alasan."
+      },
+      "RAGStatusResponse": {
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "description": "Status kesiapan RAG"
+          },
+          "jumlah_dokumen": {
+            "type": "integer",
+            "title": "Jumlah Dokumen",
+            "description": "Jumlah dokumen yang dimuat"
+          },
+          "sumber_file": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sumber File",
+            "description": "Daftar file sumber"
+          },
+          "kategori": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kategori",
+            "description": "Daftar kategori dokumen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ready",
+          "jumlah_dokumen",
+          "sumber_file",
+          "kategori"
+        ],
+        "title": "RAGStatusResponse",
+        "description": "Response status RAG service."
+      },
+      "RingkasanStatistik": {
+        "properties": {
+          "total_komoditas": {
+            "type": "integer",
+            "title": "Total Komoditas",
+            "description": "Jumlah komoditas yang diprediksi"
+          },
+          "total_prediksi": {
+            "type": "number",
+            "title": "Total Prediksi",
+            "description": "Total prediksi pemakaian semua komoditas"
+          },
+          "total_saran_stok": {
+            "type": "integer",
+            "title": "Total Saran Stok",
+            "description": "Total saran stok semua komoditas"
+          },
+          "jumlah_sering_habis": {
+            "type": "integer",
+            "title": "Jumlah Sering Habis",
+            "description": "Jumlah komoditas yang sering habis stok"
+          },
+          "jumlah_pakai_baseline": {
+            "type": "integer",
+            "title": "Jumlah Pakai Baseline",
+            "description": "Jumlah komoditas yang menggunakan baseline (bukan model)"
+          },
+          "top_komoditas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Top Komoditas",
+            "description": "Maksimal 5 komoditas dengan saran stok tertinggi"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_komoditas",
+          "total_prediksi",
+          "total_saran_stok",
+          "jumlah_sering_habis",
+          "jumlah_pakai_baseline",
+          "top_komoditas"
+        ],
+        "title": "RingkasanStatistik",
+        "description": "Statistik ringkasan hasil prediksi (dihitung deterministik di Python)."
       },
       "RiwayatHarian": {
         "properties": {
@@ -330,46 +1901,6 @@
           "harga"
         ],
         "title": "RiwayatKomoditas"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
       }
     },
     "securitySchemes": {
@@ -379,5 +1910,23 @@
         "name": "X-API-Key"
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Health check dan status sistem"
+    },
+    {
+      "name": "Forecast",
+      "description": "Prediksi stok ML dengan ensemble model"
+    },
+    {
+      "name": "Narrative",
+      "description": "Narasi bisnis dari Gemini dengan anti-halusinasi (Fase 2)"
+    },
+    {
+      "name": "Chatbot",
+      "description": "Intent detection, RAG, dan chatbot stateless (Fase 3)"
+    }
+  ]
 }
