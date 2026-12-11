@@ -1,4 +1,4 @@
-# Kontrak API Prediksi Stok (draf, 10 Des 2026; sesuai `app/schemas.py` dan `app/main.py`)
+# Kontrak API Prediksi Stok (draf, 11 Des 2026; sesuai `app/schemas.py`, `app/main.py`, `app/auth.py`)
 
 Pemilik: Haikal (AI-1). Konsumen: backend Express (Danar). Sumber kebenaran: `app/schemas.py` dan `docs/openapi.json`.
 
@@ -11,6 +11,8 @@ Pemilik: Haikal (AI-1). Konsumen: backend Express (Danar). Sumber kebenaran: `ap
 | Auth | header `X-API-Key` (dikirim lewat kanal privat, simpan di env backend) |
 | `GET /health` | tanpa auth |
 | `POST /api/v1/forecast` | wajib auth |
+
+Server menerima key dari `API_KEY` atau `API_KEYS` (multi-key, mis. `express-prod:...`); backend sebaiknya punya key sendiri.
 
 API hanya dipanggil dari backend, tidak dari frontend.
 
@@ -98,8 +100,8 @@ Catatan: skema error 422 bawaan di `openapi.json` tidak sesuai bentuk di atas; i
 
 ### `GET /health`
 
-- 200: `{"status": "ok", "versi_model": "...", "komponen": [...], "jumlah_fitur": 0}` (angka ilustratif)
-- 503: `{"status": "model_tidak_dimuat", "error": "..."}`. Pada kondisi ini `/forecast` tetap membalas 200 dengan `fallback: true`.
+- 200: `{"status": "ok", "versi_model": "v2", "komponen": [...], "jumlah_fitur": 41, "layanan_ai": {"gemini": true}}`
+- 503: `status` = `"model_tidak_dimuat"`, berisi `error` dan field yang sama dengan 200 (kosong/0). Pada kondisi ini `/forecast` tetap membalas 200 dengan `fallback: true`.
 
 ## 5. Integrasi
 
