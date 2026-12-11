@@ -114,3 +114,25 @@ Catatan: skema error 422 bawaan di `openapi.json` tidak sesuai bentuk di atas; i
 3. Definisi `sering_habis`: usulan `hari_habis_14 >= 3`.
 4. `target_layanan` bawaan dashboard: 0.8 atau 0.9?
 5. Kolom tabel database untuk menyimpan hasil prediksi.
+
+## 7. Endpoint `POST /api/v1/narasi`
+
+Auth dan bentuk error sama seperti `/forecast`.
+
+Request: `cabang`, `tanggal`, `hasil[]` (1–100 item). Respons `/forecast` boleh dikirim utuh; field lain diabaikan.
+
+Contoh respons 200 (hasil uji lokal, 1 menu):
+
+```json
+{
+  "ringkasan": "Stok terbanyak untuk ayam dengan perkiraan pakai 20 dan saran stok 25. Menu sering habis adalah ayam.",
+  "rekomendasi": ["Sediakan stok ayam sebanyak 25"],
+  "cabang": "Cervino",
+  "tanggal": "2026-12-11",
+  "sumber": "gemini",
+  "model": "gemini-3.5-flash-lite"
+}
+```
+
+- `sumber` = `"template"` (dengan `model: null`) jika Gemini tidak tersedia atau jawabannya ditolak; tetap HTTP 200.
+- Server menunggu Gemini sekitar 20 detik; teks bisa berbeda antar panggilan, jadi simpan hasilnya di database.

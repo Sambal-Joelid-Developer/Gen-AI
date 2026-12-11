@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import features as F
 from .auth import AuthError, verify_api_key
+from . import narasi
 from .predictor import Predictor
 from .schemas import ForecastRequest, ForecastResponse, HasilKomoditas
 from .services.gemini_client import GeminiService
@@ -441,3 +442,5 @@ def _baseline_tanpa_model(Fx, target):
     s = np.ceil(b + z * Fx["roll_std_14"].fillna(0).to_numpy(float)).astype(int)
     return pd.DataFrame({"item": Fx["item"], "prediksi": b.round(2), "saran_stok": s,
                          "sumber": "baseline", "catatan": "cadangan: rata-rata 28 hari"})
+
+app.include_router(narasi.router, tags=["Narrative"], dependencies=[Depends(verify_api_key)])

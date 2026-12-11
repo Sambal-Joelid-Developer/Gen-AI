@@ -63,6 +63,49 @@
           }
         ]
       }
+    },
+    "/api/v1/narasi": {
+      "post": {
+        "summary": "Narasi",
+        "operationId": "narasi_api_v1_narasi_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NarasiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarasiResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -259,6 +302,92 @@
           "sumber"
         ],
         "title": "HasilKomoditas"
+      },
+      "NarasiRequest": {
+        "properties": {
+          "cabang": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "hasil": {
+            "items": {
+              "$ref": "#/components/schemas/HasilKomoditas"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Hasil"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cabang",
+          "tanggal",
+          "hasil"
+        ],
+        "title": "NarasiRequest"
+      },
+      "NarasiResponse": {
+        "properties": {
+          "ringkasan": {
+            "type": "string",
+            "maxLength": 800,
+            "minLength": 1,
+            "title": "Ringkasan"
+          },
+          "rekomendasi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Rekomendasi"
+          },
+          "cabang": {
+            "type": "string",
+            "title": "Cabang"
+          },
+          "tanggal": {
+            "type": "string",
+            "format": "date",
+            "title": "Tanggal"
+          },
+          "sumber": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "template"
+            ],
+            "title": "Sumber"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ringkasan",
+          "rekomendasi",
+          "cabang",
+          "tanggal",
+          "sumber"
+        ],
+        "title": "NarasiResponse"
       },
       "RiwayatHarian": {
         "properties": {
