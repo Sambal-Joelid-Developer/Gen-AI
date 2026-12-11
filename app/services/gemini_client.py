@@ -82,7 +82,9 @@ class GeminiService:
                     system_instruction=system_prompt,
                     temperature=temperature,
                     max_output_tokens=2048,
-                )
+                ),
+                # Timeout diterapkan via request options
+                timeout=self._timeout,
             )
             
             if not response.text:
@@ -126,7 +128,8 @@ class GeminiService:
                     temperature=temperature,
                     max_output_tokens=2048,
                     response_mime_type="application/json",
-                )
+                ),
+                timeout=self._timeout,
             )
             
             if not response.text:

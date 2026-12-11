@@ -15,15 +15,23 @@ from . import features as F
 from .auth import AuthError, verify_api_key
 from .predictor import Predictor
 from .schemas import (
+    ChatRequest,
+    ChatResponse,
     ForecastRequest,
     ForecastResponse,
     HasilKomoditas,
+    IntentRequest,
+    IntentResponse,
     NarrativeRequest,
     NarrativeResponse,
+    RAGStatusResponse,
     RingkasanStatistik,
 )
 from .services.gemini_client import GeminiService
 from .services.narrative_service import NarrativeService
+from .services.rag_service import RAGService
+from .services.intent_service import IntentService
+from .services.chatbot_service import ChatbotService
 
 # Load .env file jika ada (tidak override env yang sudah diset)
 load_dotenv(override=False)
@@ -31,14 +39,16 @@ load_dotenv(override=False)
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 log = logging.getLogger("forecast")
 MODEL_DIR = Path(os.environ.get("CERVINO_MODEL_DIR", Path(__file__).resolve().parents[1] / "models"))
+KNOWLEDGE_DIR = os.environ.get("KNOWLEDGE_DIR")  # None = default ke knowledge/ di repo
 SERING_HABIS_MIN_HARI = int(os.environ.get("SERING_HABIS_MIN_HARI", 3))   # ASUMSI: >= 3 dari 14 hari; konfirmasi ke tim
 
-STATE: dict = {"predictor": None, "error": None, "gemini": None, "narrative": None}
+STATE: dict = {"predictor": None, "error": None, "gemini": None, "narrative": None, "rag": None, "intent": None, "chatbot": None}
 
 
 @asynccontextmanager
 async def lifespan(_):
     STATE["predictor"], STATE["error"], STATE["gemini"], STATE["narrative"] = None, None, None, None
+    STATE["rag"], STATE["intent"], STATE["chatbot"] = None, None, None
     
     # Load model ML
     try:
@@ -54,6 +64,15 @@ async def lifespan(_):
         STATE["narrative"] = NarrativeService(STATE["gemini"])
     except Exception as e:
         log.warning(f"Gemini/Narrative service tidak dapat diinisialisasi: {e}")
+    
+    # Initialize RAG, Intent, Chatbot (Fase 3)
+    try:
+        STATE["rag"] = RAGService(KNOWLEDGE_DIR)
+        STATE["intent"] = IntentService(STATE["gemini"])
+        STATE["chatbot"] = ChatbotService(STATE["gemini"], STATE["intent"], STATE["rag"])
+        log.info("RAG/Intent/Chatbot service initialized")
+    except Exception as e:
+        log.warning(f"RAG/Intent/Chatbot service tidak dapat diinisialisasi: {e}")
     
     yield
 
@@ -81,10 +100,13 @@ Layanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joel
 - Fallback template jika Gemini tidak tersedia atau error
 - Tiga gaya bahasa: ringkas, operasional, eksekutif
 
-### 3. Intent & RAG Chatbot (Fase 3 - Coming Soon)
-- Deteksi intent pengguna (tanya prediksi, tanya stok, chat umum)
-- RAG untuk menjawab pertanyaan dari knowledge base
-- Integrasi dengan prediksi real-time
+### 3. Intent & RAG Chatbot (Tersedia - Fase 3)
+- Deteksi intent (sapaan, tanya menu, pemesanan, stok, outlet, komplain)
+- RAG lightweight dengan TF-IDF hybrid (word + char n-grams)
+- Knowledge base: 30 menu, FAQ outlet, SOP operasional
+- Stateless chatbot dengan konteks live dari Express
+- Anti-halusinasi: validasi ketat terhadap dokumen RAG
+- Fallback deterministik tanpa Gemini
 
 ## 🔐 Autentikasi
 
@@ -125,7 +147,7 @@ Kode error yang mungkin:
         {"name": "Health", "description": "Health check dan status sistem"},
         {"name": "Forecast", "description": "Prediksi stok ML dengan ensemble model"},
         {"name": "Narrative", "description": "Narasi bisnis dari Gemini dengan anti-halusinasi (Fase 2)"},
-        {"name": "Chatbot", "description": "🚧 Intent detection & RAG chatbot (Fase 3)"},
+        {"name": "Chatbot", "description": "Intent detection, RAG, dan chatbot stateless (Fase 3)"},
     ]
 )
 
@@ -235,9 +257,14 @@ Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).
 def health():
     p = STATE["predictor"]
     gemini = STATE.get("gemini")
+    rag = STATE.get("rag")
     
     layanan_ai = {
-        "gemini": gemini.is_configured if gemini else False
+        "gemini": gemini.is_configured if gemini else False,
+        "rag": {
+            "ready": rag.ready if rag else False,
+            "jumlah_dokumen": len(rag.documents) if rag else 0,
+        }
     }
     
     if p is None:
@@ -619,3 +646,204 @@ def generate_narrative(req: NarrativeRequest):
         statistik=statistik,
         narasi=narasi,
     )
+
+
+# ===== CHATBOT ENDPOINTS (FASE 3) =====
+
+@app.post(
+    "/api/v1/intent",
+    response_model=IntentResponse,
+    dependencies=[Depends(verify_api_key)],
+    tags=["Chatbot"],
+    summary="Klasifikasi intent pesan user",
+    description="""
+Klasifikasi intent dari pesan user dengan ekstraksi entitas.
+
+## ?? Intent yang Didukung
+1. **sapaan** - Salam, pembuka, terima kasih
+2. **tanya_menu** - Tanya daftar menu, harga, rekomendasi
+3. **pemesanan** - Niat pesan/beli, menyebut jumlah item
+4. **tanya_stok_prediksi** - Tanya prediksi stok, saran restock
+5. **tanya_info_outlet** - Lokasi, jam buka, cara pesan, pembayaran
+6. **keluhan_atau_handoff** - Komplain, pesanan salah, minta admin
+7. **di_luar_cakupan** - Topik di luar Sambal Joelid
+
+## ?? Ekstraksi Entitas
+- Komoditas yang disebutkan (fuzzy matching dengan 30 menu)
+- Jumlah pesanan (misal: "2 ayam", "nasi 3")
+- Cabang dan tanggal (jika disebutkan)
+
+## ?? Hybrid Approach
+- Rule-based dengan fuzzy matching untuk performa cepat
+- Gemini AI untuk klasifikasi kompleks (jika tersedia)
+- Fallback deterministik jika Gemini tidak tersedia
+
+## ?? Autentikasi
+Memerlukan header `X-API-Key` dengan API key yang valid.
+    """,
+    responses={
+        200: {
+            "description": "Intent berhasil diklasifikasi",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "intent": "pemesanan",
+                        "confidence": 0.85,
+                        "entitas": {
+                            "komoditas": ["ayam", "nasi"],
+                            "pesanan": [
+                                {"komoditas": "ayam", "jumlah": 2},
+                                {"komoditas": "nasi", "jumlah": 1}
+                            ],
+                            "cabang": None,
+                            "tanggal": None
+                        },
+                        "butuh_handoff_admin": False,
+                        "alasan_handoff": None,
+                        "sumber_klasifikasi": "gemini",
+                        "model_ai": "gemini-2.0-flash-exp"
+                    }
+                }
+            }
+        }
+    }
+)
+def classify_intent(req: IntentRequest):
+    """Klasifikasi intent dan ekstrak entitas dari pesan user."""
+    intent_service: IntentService | None = STATE.get("intent")
+    
+    if not intent_service:
+        return JSONResponse(
+            status_code=503,
+            content={"error": {"kode": "SERVICE_UNAVAILABLE", "pesan": "Intent service belum tersedia"}}
+        )
+    
+    result = intent_service.classify(req.pesan, req.riwayat_chat)
+    
+    log.info("intent classified: %s (confidence=%.2f, source=%s)",
+             result["intent"], result["confidence"], result["sumber_klasifikasi"])
+    
+    return IntentResponse(**result)
+
+
+@app.get(
+    "/api/v1/rag/status",
+    response_model=RAGStatusResponse,
+    dependencies=[Depends(verify_api_key)],
+    tags=["Chatbot"],
+    summary="Status RAG knowledge base",
+    description="""
+Cek status RAG service dan knowledge base yang dimuat.
+
+Menampilkan informasi tentang:
+- Kesiapan RAG service
+- Jumlah dokumen yang dimuat
+- Daftar file sumber (JSON)
+- Kategori dokumen yang tersedia
+
+Gunakan endpoint ini untuk memastikan knowledge base sudah dimuat dengan benar.
+    """
+)
+def rag_status():
+    """Return status RAG service."""
+    rag_service: RAGService | None = STATE.get("rag")
+    
+    if not rag_service:
+        return RAGStatusResponse(
+            ready=False,
+            jumlah_dokumen=0,
+            sumber_file=[],
+            kategori=[]
+        )
+    
+    status = rag_service.status()
+    return RAGStatusResponse(**status)
+
+
+@app.post(
+    "/api/v1/chat",
+    response_model=ChatResponse,
+    dependencies=[Depends(verify_api_key)],
+    tags=["Chatbot"],
+    summary="Chatbot dengan RAG dan intent detection",
+    description="""
+Chatbot stateless dengan RAG untuk menjawab pertanyaan tentang Sambal Joelid.
+
+## ?? Fitur
+- **Intent detection** otomatis untuk routing percakapan
+- **RAG retrieval** dari knowledge base (menu, FAQ outlet, SOP operasional)
+- **Konteks live** dari Express (harga, stok, promo hari ini)
+- **Anti-halusinasi** dengan validasi ketat terhadap dokumen RAG
+- **Stateless** - riwayat chat dikirim oleh client
+
+## ?? Knowledge Base
+- 30 menu dengan alias dan kategori
+- FAQ outlet (lokasi, jam buka, cara pesan, pembayaran)
+- SOP stok operasional (cara kerja model, interpretasi hasil)
+
+## ?? Mode
+- **pelanggan**: Jawaban ramah, customer-facing
+- **operasional**: Jawaban detail untuk staf/manajer
+
+## ?? Autentikasi
+Memerlukan header `X-API-Key` dengan API key yang valid.
+
+## ?? Catatan
+- Jika `butuh_handoff_admin=true`, Express harus route ke CS manusia
+- Prediksi stok bukan stok aktual
+- Harga dari `konteks_katalog` prioritas tertinggi
+    """,
+    responses={
+        200: {
+            "description": "Chatbot berhasil menjawab",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "jawaban": "Menu yang tersedia: Ayam goreng Rp 25.000, Nasi putih Rp 5.000, Cumi goreng Rp 30.000. Untuk pemesanan, silakan langsung ke kasir atau hubungi outlet kami.",
+                        "intent": "tanya_menu",
+                        "confidence": 0.92,
+                        "entitas": {
+                            "komoditas": ["ayam", "nasi", "cumi"],
+                            "pesanan": [],
+                            "cabang": "Cervino",
+                            "tanggal": None
+                        },
+                        "butuh_handoff_admin": False,
+                        "alasan_handoff": None,
+                        "sumber_rag": [
+                            {
+                                "id": "menu_ayam",
+                                "judul": "Ayam Goreng / Ayam Sambal",
+                                "kategori": "lauk",
+                                "sumber_file": "menu_katalog.json",
+                                "skor": 0.85,
+                                "cuplikan": "Ayam goreng atau ayam dengan sambal pedas khas..."
+                            }
+                        ],
+                        "sumber_jawaban": "gemini_rag",
+                        "model_ai": "gemini-2.0-flash-exp",
+                        "catatan_fallback": None
+                    }
+                }
+            }
+        }
+    }
+)
+def chat(req: ChatRequest):
+    """Chatbot endpoint - orchestrator utama."""
+    chatbot_service: ChatbotService | None = STATE.get("chatbot")
+    
+    if not chatbot_service:
+        return JSONResponse(
+            status_code=503,
+            content={"error": {"kode": "SERVICE_UNAVAILABLE", "pesan": "Chatbot service belum tersedia"}}
+        )
+    
+    # Convert request ke dict untuk chatbot service
+    req_dict = req.model_dump()
+    result = chatbot_service.chat(req_dict)
+    
+    log.info("chat: intent=%s confidence=%.2f source=%s handoff=%s",
+             result["intent"], result["confidence"], result["sumber_jawaban"], result["butuh_handoff_admin"])
+    
+    return ChatResponse(**result)

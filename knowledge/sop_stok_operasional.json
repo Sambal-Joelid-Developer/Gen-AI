@@ -1,0 +1,86 @@
+[
+  {
+    "id": "sop_sistem_prediksi",
+    "judul": "Cara Kerja Sistem Prediksi Stok",
+    "kategori": "ml_system",
+    "konten": "Sistem prediksi stok Sambal Joelid menggunakan ensemble model versi 2 yang menggabungkan: LightGBM (gradient boosting), Random Forest, dan Extra Trees. Ketiga model diprediksi secara independen lalu hasilnya di-rata-rata (ensemble) bersama dengan baseline median 28 hari untuk menghasilkan prediksi final. Model dilatih dengan data historis pemakaian 30 komoditas sejak Mei 2026.",
+    "kata_kunci": ["prediksi", "model", "ensemble", "ml", "cara kerja", "sistem"]
+  },
+  {
+    "id": "sop_target_layanan",
+    "judul": "Target Service Level 80% vs 90%",
+    "kategori": "ml_system",
+    "konten": "Target service level menentukan seberapa sering stok cukup melayani permintaan: Target 0.8 (80%) = stok cukup di 8 dari 10 hari, cocok untuk operasional normal dengan toleransi stockout sesekali. Target 0.9 (90%) = stok cukup di 9 dari 10 hari, rekomendasi stok lebih tinggi untuk meminimalkan risiko kehabisan, cocok saat ada event khusus atau hari sibuk. Saran stok dihitung dari model kuantil yang disesuaikan dengan target ini.",
+    "kata_kunci": ["target", "service level", "80", "90", "0.8", "0.9", "perbedaan"]
+  },
+  {
+    "id": "sop_sering_habis",
+    "judul": "Flag Sering Habis Stok",
+    "kategori": "ml_system",
+    "konten": "Flag 'sering_habis' muncul jika komoditas tercatat habis >= 3 hari dalam 14 hari terakhir (threshold dapat dikonfigurasi via SERING_HABIS_MIN_HARI). Flag ini membantu identifikasi item yang perlu perhatian khusus dalam perencanaan stok. Komoditas dengan flag ini sebaiknya mendapat buffer tambahan atau pre-order lebih awal ke supplier.",
+    "kata_kunci": ["sering habis", "flag", "threshold", "3 hari", "stockout"]
+  },
+  {
+    "id": "sop_fallback_baseline",
+    "judul": "Fallback dan Baseline",
+    "kategori": "ml_system",
+    "konten": "Sistem memiliki dua mekanisme fallback: 1) Fallback Model (flag 'fallback=true'): Jika model ML gagal/error, sistem otomatis menggunakan baseline rata-rata 28 hari untuk semua komoditas. Ini terjadi saat model tidak dapat dimuat atau ada error teknis. 2) Baseline untuk Komoditas Tertentu (sumber='baseline'): Beberapa komoditas (the_tawar, badak) tidak dimodelkan karena pola konsumsi tidak stabil, sehingga selalu menggunakan median 28 hari sebagai prediksi. Perbedaan: fallback = seluruh sistem jatuh ke baseline rata-rata, baseline item = hanya item tertentu memakai median 28 hari secara permanen.",
+    "kata_kunci": ["fallback", "baseline", "rata-rata", "median", "28 hari", "error"]
+  },
+  {
+    "id": "sop_fitur_model",
+    "judul": "Fitur yang Digunakan Model",
+    "kategori": "ml_system",
+    "konten": "Model menggunakan 41 fitur engineered dari data historis: Fitur waktu (hari dalam minggu, awal/akhir bulan, libur nasional), Lag pemakaian (1,2,3,7,14,21,28 hari lalu), Rolling statistics (rata-rata, median, std 7/14/28 hari), Fitur total outlet (agregat semua komoditas), Jumlah pelanggan online, Fitur harga komoditas, Flag synthetic dan spike dari data cleaning. Semua fitur dihitung secara kausal (tidak melihat masa depan) untuk memastikan prediksi valid.",
+    "kata_kunci": ["fitur", "features", "41", "lag", "rolling", "engineering"]
+  },
+  {
+    "id": "sop_interpretasi_hasil",
+    "judul": "Cara Membaca Hasil Prediksi",
+    "kategori": "operasional",
+    "konten": "Output prediksi mencakup: 'prediksi' = estimasi pemakaian (dalam unit, bisa desimal), 'saran_stok' = jumlah yang harus disiapkan (selalu integer/bulat ke atas, sudah termasuk safety stock), 'sumber' = 'model' (dari ML) atau 'baseline' (median 28 hari), 'catatan' = informasi tambahan jika ada, 'sering_habis' = flag peringatan (hanya ada jika data hari_habis_14 dikirim). Gunakan 'saran_stok' untuk belanja, bukan 'prediksi', karena sudah memperhitungkan buffer keamanan.",
+    "kata_kunci": ["hasil", "output", "interpretasi", "membaca", "prediksi", "saran stok"]
+  },
+  {
+    "id": "sop_akurasi_model",
+    "judul": "Akurasi dan Keterbatasan Model",
+    "kategori": "ml_system",
+    "konten": "Model dilatih dengan data Mei-Oktober 2026 dari cabang Cervino. Akurasi terbaik untuk pola konsumsi normal/reguler. Keterbatasan: Model tidak memprediksi event luar biasa (viral social media, bencana, dll) yang belum pernah terjadi dalam data training. Untuk hari dengan konteks khusus (katering besar, event), sebaiknya tambahkan buffer manual atau gunakan catatan_tambahan saat generate narasi untuk mendapat insight tambahan.",
+    "kata_kunci": ["akurasi", "keterbatasan", "limitation", "performa", "kapan gagal"]
+  },
+  {
+    "id": "sop_update_model",
+    "judul": "Update dan Retraining Model",
+    "kategori": "ml_system",
+    "konten": "Model saat ini adalah versi 2 (v2) yang dilatih dengan data hingga Oktober 2026. Update model dilakukan secara berkala (jadwal belum final) dengan menambahkan data terbaru untuk meningkatkan akurasi. Saat ini model di-load dari file .joblib di folder models/ dan versi tercantum di meta.json. Untuk request retraining atau feedback performa model, hubungi tim data science.",
+    "kata_kunci": ["update", "retraining", "versi", "v2", "kapan update"]
+  },
+  {
+    "id": "sop_komoditas_dikecualikan",
+    "judul": "Komoditas yang Tidak Dimodelkan",
+    "kategori": "ml_system",
+    "konten": "Komoditas yang dikecualikan dari model ML dan selalu menggunakan median 28 hari: 'the_tawar' (teh tawar) dan 'badak'. Alasan: Pola konsumsi kedua item ini sangat tidak stabil atau jarang dipesan, sehingga model ML tidak dapat belajar pola yang reliabel. Median 28 hari dianggap lebih aman untuk item dengan demand sporadis. Daftar ini tercantum di meta.json dalam field 'komoditas_dikeluarkan'.",
+    "kata_kunci": ["dikecualikan", "tidak dimodelkan", "the_tawar", "badak", "median"]
+  },
+  {
+    "id": "sop_data_requirement",
+    "judul": "Requirement Data untuk Prediksi",
+    "kategori": "operasional",
+    "konten": "Untuk prediksi valid, sistem memerlukan: Riwayat 30 komoditas lengkap (tidak boleh ada yang hilang), Data berurutan tanpa celah (setiap hari harus ada record untuk 30 item), Minimal 28 hari data historis sebelum tanggal prediksi, Data pemakaian tidak boleh negatif atau kosong. Jika syarat tidak terpenuhi, API akan return error 422 DATA_KURANG dengan detail item/tanggal yang bermasalah.",
+    "kata_kunci": ["requirement", "syarat", "data", "minimal", "28 hari", "validasi"]
+  },
+  {
+    "id": "sop_troubleshooting",
+    "judul": "Troubleshooting Prediksi Tidak Masuk Akal",
+    "kategori": "operasional",
+    "konten": "Jika prediksi terlihat aneh: 1) Cek flag 'fallback' - jika true, sistem sedang menggunakan baseline karena model error, 2) Cek 'sumber' per komoditas - jika 'baseline', item tersebut memang tidak dimodelkan, 3) Cek data input - pastikan data historis benar (tidak ada typo pemakaian 1000 yang seharusnya 10), 4) Cek 'catatan' - ada informasi tambahan tentang prediksi item tersebut. Jika masalah berlanjut, hubungi tim teknis dengan menyertakan request payload dan response untuk investigasi.",
+    "kata_kunci": ["troubleshoot", "error", "aneh", "salah", "tidak masuk akal", "debug"]
+  },
+  {
+    "id": "sop_api_integration",
+    "judul": "Integrasi API untuk Developer",
+    "kategori": "teknis",
+    "konten": "API endpoint: POST /api/v1/forecast dengan payload JSON berisi riwayat_komoditas dan riwayat_harian. Autentikasi via header X-API-Key. Response berformat JSON dengan field hasil (array 30 item), fallback, versi_model, dll. Untuk narasi AI tambahan, set sertakan_narasi=true. Semua endpoint terdokumentasi di /docs (Swagger UI). Rate limit dan error handling mengikuti standar HTTP: 200 (OK), 401 (Unauthorized), 422 (Data Invalid), 503 (Service Unavailable).",
+    "kata_kunci": ["api", "endpoint", "integrasi", "developer", "swagger", "docs"]
+  }
+]

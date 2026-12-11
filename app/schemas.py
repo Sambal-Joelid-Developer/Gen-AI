@@ -157,3 +157,132 @@ class ForecastResponse(BaseModel):
         default=None,
         description="Narasi AI jika sertakan_narasi=True pada request"
     )
+
+
+# ===== SCHEMA CHATBOT (FASE 3) =====
+
+class PesanChat(BaseModel):
+    """Pesan dalam riwayat chat."""
+    role: Literal["user", "assistant"] = Field(description="Role pengirim pesan")
+    content: str = Field(min_length=1, max_length=2000, description="Isi pesan")
+
+
+class ItemEntitas(BaseModel):
+    """Item pesanan dengan jumlah."""
+    komoditas: str = Field(description="Nama komoditas")
+    jumlah: Optional[int] = Field(default=None, ge=1, description="Jumlah yang dipesan")
+
+
+class EntitasTerdeteksi(BaseModel):
+    """Entitas yang diekstrak dari pesan user."""
+    komoditas: list[str] = Field(default_factory=list, description="Daftar komoditas yang disebutkan")
+    pesanan: list[ItemEntitas] = Field(default_factory=list, description="Item dengan jumlah pesanan")
+    cabang: Optional[str] = Field(default=None, description="Nama cabang jika disebutkan")
+    tanggal: Optional[str] = Field(default=None, description="Tanggal jika disebutkan (YYYY-MM-DD)")
+
+
+class IntentRequest(BaseModel):
+    """Request untuk klasifikasi intent."""
+    model_config = ConfigDict(extra="forbid")
+    pesan: str = Field(min_length=1, max_length=1500, description="Pesan user yang akan diklasifikasi")
+    riwayat_chat: list[PesanChat] = Field(default_factory=list, description="Riwayat chat untuk konteks")
+
+
+class IntentResponse(BaseModel):
+    """Response klasifikasi intent."""
+    intent: str = Field(description="Intent terdeteksi")
+    confidence: float = Field(ge=0.0, le=1.0, description="Confidence score")
+    entitas: EntitasTerdeteksi = Field(description="Entitas yang diekstrak")
+    butuh_handoff_admin: bool = Field(description="Apakah perlu eskalasi ke admin")
+    alasan_handoff: Optional[str] = Field(default=None, description="Alasan handoff jika ada")
+    sumber_klasifikasi: Literal["gemini", "rule_based"] = Field(description="Sumber klasifikasi")
+    model_ai: Optional[str] = Field(default=None, description="Model AI yang digunakan")
+
+
+class KonteksKatalogItem(BaseModel):
+    """Item katalog menu live dari Express."""
+    komoditas: str = Field(description="Nama komoditas")
+    harga: Optional[float] = Field(default=None, ge=0, description="Harga saat ini (opsional)")
+    tersedia: Optional[bool] = Field(default=True, description="Status ketersediaan")
+    catatan: Optional[str] = Field(default=None, max_length=200, description="Catatan tambahan")
+
+
+class DokumenRAG(BaseModel):
+    """Dokumen hasil retrieval RAG."""
+    id: str = Field(description="ID dokumen")
+    judul: str = Field(description="Judul dokumen")
+    kategori: str = Field(description="Kategori dokumen")
+    sumber_file: str = Field(description="Nama file sumber")
+    skor: float = Field(ge=0.0, le=1.0, description="Skor relevansi")
+    cuplikan: str = Field(description="Cuplikan konten dokumen")
+
+
+class ChatRequest(BaseModel):
+    """Request untuk chatbot."""
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "pesan": "Halo, mau pesan 2 ayam goreng dan 1 nasi",
+                "mode": "pelanggan",
+                "cabang": "Cervino",
+                "riwayat_chat": [
+                    {"role": "user", "content": "Halo"},
+                    {"role": "assistant", "content": "Halo! Ada yang bisa dibantu?"}
+                ],
+                "konteks_katalog": [
+                    {"komoditas": "ayam", "harga": 25000, "tersedia": True},
+                    {"komoditas": "nasi", "harga": 5000, "tersedia": True}
+                ],
+                "top_k": 4
+            }
+        }
+    )
+    pesan: str = Field(min_length=1, max_length=1500, description="Pesan user")
+    mode: Literal["pelanggan", "operasional"] = Field(
+        default="pelanggan",
+        description="Mode chatbot: pelanggan (customer-facing) atau operasional (untuk staf)"
+    )
+    cabang: str = Field(default="Cervino", description="Nama cabang")
+    riwayat_chat: list[PesanChat] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Riwayat percakapan (maksimal 20 pesan)"
+    )
+    konteks_katalog: Optional[list[KonteksKatalogItem]] = Field(
+        default=None,
+        description="Katalog menu dan harga live dari Express (prioritas tinggi)"
+    )
+    konteks_stok: Optional[list[HasilKomoditas]] = Field(
+        default=None,
+        description="Hasil prediksi stok dari endpoint forecast (jika user tanya stok)"
+    )
+    konteks_tambahan: Optional[str] = Field(
+        default=None,
+        max_length=1000,
+        description="Konteks tambahan dari Express (misal: promo hari ini, event khusus)"
+    )
+    top_k: int = Field(default=4, ge=1, le=8, description="Jumlah dokumen RAG yang di-retrieve")
+
+
+class ChatResponse(BaseModel):
+    """Response chatbot."""
+    jawaban: str = Field(description="Jawaban chatbot")
+    intent: str = Field(description="Intent terdeteksi")
+    confidence: float = Field(ge=0.0, le=1.0, description="Confidence intent")
+    entitas: EntitasTerdeteksi = Field(description="Entitas yang diekstrak")
+    butuh_handoff_admin: bool = Field(description="Flag untuk eskalasi ke admin")
+    alasan_handoff: Optional[str] = Field(default=None, description="Alasan handoff")
+    sumber_rag: list[DokumenRAG] = Field(description="Dokumen yang digunakan untuk grounding")
+    sumber_jawaban: Literal["gemini_rag", "rag_fallback", "rule_based"] = Field(description="Sumber jawaban")
+    model_ai: Optional[str] = Field(default=None, description="Model AI yang digunakan")
+    catatan_fallback: Optional[str] = Field(default=None, description="Alasan fallback jika bukan dari Gemini")
+
+
+class RAGStatusResponse(BaseModel):
+    """Response status RAG service."""
+    ready: bool = Field(description="Status kesiapan RAG")
+    jumlah_dokumen: int = Field(description="Jumlah dokumen yang dimuat")
+    sumber_file: list[str] = Field(description="Daftar file sumber")
+    kategori: list[str] = Field(description="Daftar kategori dokumen")
+

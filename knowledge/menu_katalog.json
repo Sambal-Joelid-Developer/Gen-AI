@@ -1,0 +1,212 @@
+[
+  {
+    "id": "menu_aqua",
+    "judul": "Aqua / Air Mineral Botol",
+    "kategori": "minuman",
+    "konten": "Air mineral dalam kemasan botol untuk melengkapi hidangan. Tersedia untuk dine-in dan takeaway.",
+    "kata_kunci": ["aqua", "air mineral", "air", "minuman", "botol"]
+  },
+  {
+    "id": "menu_ati",
+    "judul": "Ati Ayam / Hati Ayam",
+    "kategori": "lauk",
+    "konten": "Ati ayam goreng atau sambal, lauk populer dengan tekstur lembut. Bagian jeroan ayam yang diolah dengan bumbu khas.",
+    "kata_kunci": ["ati", "hati", "jeroan", "ayam", "lauk"]
+  },
+  {
+    "id": "menu_ayam",
+    "judul": "Ayam Goreng / Ayam Sambal",
+    "kategori": "lauk",
+    "konten": "Ayam goreng atau ayam dengan sambal pedas khas Sambal Joelid. Menu andalan utama yang paling banyak dipesan. Tersedia potongan berbeda (paha, dada, sayap).",
+    "kata_kunci": ["ayam", "ayam goreng", "ayam sambal", "lauk utama", "daging"]
+  },
+  {
+    "id": "menu_badak",
+    "judul": "Badak",
+    "kategori": "pelengkap",
+    "konten": "Menu pelengkap dengan nama lokal 'Badak'. Catatan: detail menu dapat ditanyakan ke outlet atau staf.",
+    "kata_kunci": ["badak", "pelengkap"]
+  },
+  {
+    "id": "menu_bandeng",
+    "judul": "Bandeng / Ikan Bandeng",
+    "kategori": "lauk",
+    "konten": "Ikan bandeng goreng atau sambal. Ikan dengan banyak duri yang diproses khusus menjadi lauk lezat.",
+    "kata_kunci": ["bandeng", "ikan bandeng", "ikan", "lauk"]
+  },
+  {
+    "id": "menu_belah",
+    "judul": "Ikan/Ayam Belah",
+    "kategori": "lauk",
+    "konten": "Ikan atau ayam belah, yaitu potongan yang dibelah dua dan digoreng crispy. Penyajian khusus dengan tekstur renyah.",
+    "kata_kunci": ["belah", "ikan belah", "ayam belah", "lauk", "goreng"]
+  },
+  {
+    "id": "menu_ceker",
+    "judul": "Ceker Ayam / Kaki Ayam",
+    "kategori": "lauk",
+    "konten": "Ceker ayam goreng atau sambal. Bagian kaki ayam yang diolah dengan bumbu pedas, tekstur kenyal dan gurih.",
+    "kata_kunci": ["ceker", "kaki ayam", "jeroan", "lauk"]
+  },
+  {
+    "id": "menu_cumi",
+    "judul": "Cumi Goreng / Cumi Sambal",
+    "kategori": "lauk",
+    "konten": "Cumi-cumi goreng atau dengan sambal. Seafood favorit dengan tekstur kenyal dan rasa gurih. Sering habis stok karena populer.",
+    "kata_kunci": ["cumi", "cumi-cumi", "seafood", "lauk", "laut"]
+  },
+  {
+    "id": "menu_jambal",
+    "judul": "Jambal Roti / Ikan Jambal",
+    "kategori": "lauk",
+    "konten": "Ikan jambal roti, yaitu ikan asin kering yang digoreng crispy. Menu tradisional dengan rasa asin gurih yang khas.",
+    "kata_kunci": ["jambal", "jambal roti", "ikan asin", "ikan", "lauk"]
+  },
+  {
+    "id": "menu_jengkol",
+    "judul": "Jengkol / Jengkol Goreng",
+    "kategori": "pelengkap",
+    "konten": "Jengkol goreng balado atau sambal. Menu khas dengan aroma dan rasa unik, disukai penggemar jengkol.",
+    "kata_kunci": ["jengkol", "pelengkap", "sambal"]
+  },
+  {
+    "id": "menu_jeruk",
+    "judul": "Jeruk Peras / Jus Jeruk",
+    "kategori": "minuman",
+    "konten": "Jus jeruk peras segar tanpa tambahan gula atau es. Minuman sehat untuk melengkapi makanan pedas.",
+    "kata_kunci": ["jeruk", "jus jeruk", "jeruk peras", "minuman", "segar"]
+  },
+  {
+    "id": "menu_jukut",
+    "judul": "Jukut / Sayur Asem",
+    "kategori": "sayur",
+    "konten": "Jukut atau sayur asem, yaitu sayur berkuah asam segar dengan berbagai sayuran. Menu pendamping nasi dan lauk.",
+    "kata_kunci": ["jukut", "sayur asem", "sayur", "kuah", "asam"]
+  },
+  {
+    "id": "menu_kangkung",
+    "judul": "Kangkung Tumis / Kangkung Cah",
+    "kategori": "sayur",
+    "konten": "Kangkung tumis dengan bumbu sederhana atau pedas. Sayuran hijau yang sehat dan segar.",
+    "kata_kunci": ["kangkung", "sayur", "tumis", "cah", "hijau"]
+  },
+  {
+    "id": "menu_kol",
+    "judul": "Kol Goreng / Kol Tumis",
+    "kategori": "sayur",
+    "konten": "Kol goreng atau tumis dengan bumbu gurih. Sayuran renyah yang cocok untuk melengkapi nasi dan lauk.",
+    "kata_kunci": ["kol", "kubis", "sayur", "tumis", "goreng"]
+  },
+  {
+    "id": "menu_kulit",
+    "judul": "Kulit Ayam Goreng / Kulit Crispy",
+    "kategori": "lauk",
+    "konten": "Kulit ayam goreng crispy yang renyah. Bagian favorit dari ayam yang diolah terpisah, tekstur sangat crispy.",
+    "kata_kunci": ["kulit", "kulit ayam", "crispy", "renyah", "lauk"]
+  },
+  {
+    "id": "menu_lele",
+    "judul": "Lele Goreng / Ikan Lele",
+    "kategori": "lauk",
+    "konten": "Ikan lele goreng atau sambal. Ikan air tawar yang digoreng crispy dengan bumbu khas, dagingnya empuk dan gurih.",
+    "kata_kunci": ["lele", "ikan lele", "ikan", "lauk", "goreng"]
+  },
+  {
+    "id": "menu_n_jeruk",
+    "judul": "Nutrisari Jeruk / Minuman Jeruk",
+    "kategori": "minuman",
+    "konten": "Minuman rasa jeruk (Nutrisari atau sejenis). Minuman manis segar dengan rasa buah jeruk.",
+    "kata_kunci": ["nutrisari", "minuman jeruk", "jeruk", "minuman", "manis"]
+  },
+  {
+    "id": "menu_nasi",
+    "judul": "Nasi Putih",
+    "kategori": "pelengkap",
+    "konten": "Nasi putih pulen sebagai makanan pokok. Base untuk semua lauk di Sambal Joelid. Item dengan kebutuhan tertinggi setiap hari.",
+    "kata_kunci": ["nasi", "nasi putih", "makanan pokok", "base"]
+  },
+  {
+    "id": "menu_nila",
+    "judul": "Nila Goreng / Ikan Nila",
+    "kategori": "lauk",
+    "konten": "Ikan nila goreng atau sambal. Ikan air tawar dengan daging putih yang lembut, diolah dengan bumbu gurih.",
+    "kata_kunci": ["nila", "ikan nila", "ikan", "lauk", "goreng"]
+  },
+  {
+    "id": "menu_peda",
+    "judul": "Peda / Ikan Peda",
+    "kategori": "lauk",
+    "konten": "Ikan peda (ikan asin) yang digoreng. Menu tradisional dengan rasa asin gurih, tekstur padat.",
+    "kata_kunci": ["peda", "ikan peda", "ikan asin", "ikan", "lauk"]
+  },
+  {
+    "id": "menu_pete",
+    "judul": "Pete / Petai Goreng",
+    "kategori": "pelengkap",
+    "konten": "Pete (petai) goreng balado atau sambal. Menu khas dengan aroma kuat, disukai penggemar petai.",
+    "kata_kunci": ["pete", "petai", "pelengkap", "sambal"]
+  },
+  {
+    "id": "menu_sepat",
+    "judul": "Sepat / Ikan Sepat",
+    "kategori": "lauk",
+    "konten": "Ikan sepat goreng atau asin. Ikan kecil yang digoreng crispy, biasanya dimakan utuh dengan nasi.",
+    "kata_kunci": ["sepat", "ikan sepat", "ikan", "lauk", "goreng"]
+  },
+  {
+    "id": "menu_tahu",
+    "judul": "Tahu Goreng / Tahu Sambal",
+    "kategori": "lauk",
+    "konten": "Tahu goreng atau tahu dengan sambal. Lauk vegetarian yang populer, protein nabati dengan tekstur lembut di dalam dan crispy di luar.",
+    "kata_kunci": ["tahu", "lauk", "vegetarian", "goreng", "sambal"]
+  },
+  {
+    "id": "menu_telor",
+    "judul": "Telur Goreng / Telur Dadar",
+    "kategori": "lauk",
+    "konten": "Telur goreng (ceplok) atau telur dadar. Lauk sederhana yang selalu tersedia, cocok untuk semua usia.",
+    "kata_kunci": ["telor", "telur", "telur goreng", "telur dadar", "lauk"]
+  },
+  {
+    "id": "menu_tempe",
+    "judul": "Tempe Goreng / Tempe Sambal",
+    "kategori": "lauk",
+    "konten": "Tempe goreng atau tempe dengan sambal. Lauk tradisional Indonesia dari kedelai fermentasi, sumber protein nabati.",
+    "kata_kunci": ["tempe", "lauk", "vegetarian", "goreng", "sambal"]
+  },
+  {
+    "id": "menu_terong",
+    "judul": "Terong Goreng / Terong Balado",
+    "kategori": "sayur",
+    "konten": "Terong goreng atau terong balado pedas. Sayuran ungu yang digoreng atau dibumbui dengan sambal balado.",
+    "kata_kunci": ["terong", "sayur", "goreng", "balado"]
+  },
+  {
+    "id": "menu_the_manis",
+    "judul": "Es Teh Manis / Teh Manis",
+    "kategori": "minuman",
+    "konten": "Es teh manis, minuman teh dengan gula dan es batu. Minuman paling populer untuk menemani makanan pedas.",
+    "kata_kunci": ["teh manis", "es teh", "minuman", "manis", "teh"]
+  },
+  {
+    "id": "menu_the_tawar",
+    "judul": "Teh Tawar / Teh Tanpa Gula",
+    "kategori": "minuman",
+    "konten": "Teh tawar tanpa gula, bisa hangat atau dingin. Minuman sehat tanpa kalori tambahan.",
+    "kata_kunci": ["teh tawar", "teh", "minuman", "tanpa gula"]
+  },
+  {
+    "id": "menu_toge",
+    "judul": "Toge / Tauge Goreng",
+    "kategori": "sayur",
+    "konten": "Toge (tauge) tumis atau goreng. Kecambah kacang hijau yang segar dan renyah, sayuran rendah kalori.",
+    "kata_kunci": ["toge", "tauge", "kecambah", "sayur", "tumis"]
+  },
+  {
+    "id": "menu_usus",
+    "judul": "Usus Ayam Goreng",
+    "kategori": "lauk",
+    "konten": "Usus ayam goreng crispy. Bagian jeroan ayam yang diolah dengan bumbu gurih, tekstur kenyal dan renyah.",
+    "kata_kunci": ["usus", "usus ayam", "jeroan", "lauk", "goreng"]
+  }
+]
