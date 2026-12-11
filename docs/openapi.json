@@ -1,20 +1,55 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Sambal Joelid - API Prediksi Stok",
-    "version": "1.0.0"
+    "title": "Sambal Joelid AI Service",
+    "description": "\n# Layanan AI Terintegrasi untuk Sambal Joelid\n\nLayanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joelid:\n\n## \ud83c\udfaf Fitur Utama\n\n### 1. Prediksi Stok ML (Tersedia)\n- Prediksi pemakaian komoditas per cabang menggunakan ensemble model (LightGBM + RF + ET)\n- Rekomendasi stok pengaman dengan target service level 80% atau 90%\n- Deteksi komoditas yang sering habis stok\n- Fallback otomatis ke baseline jika model gagal\n\n### 2. Narasi Bisnis Gemini (Fase 2 - Coming Soon)\n- Generate narasi bisnis dari hasil prediksi\n- Insight dan rekomendasi aksi berbahasa natural\n\n### 3. Intent & RAG Chatbot (Fase 3 - Coming Soon)\n- Deteksi intent pengguna (tanya prediksi, tanya stok, chat umum)\n- RAG untuk menjawab pertanyaan dari knowledge base\n- Integrasi dengan prediksi real-time\n\n## \ud83d\udd10 Autentikasi\n\nSemua endpoint (kecuali `/health` dan `/docs`) memerlukan API key via header:\n\n```\nX-API-Key: your-api-key-here\n```\n\nGunakan tombol **Authorize** \ud83d\udd13 di bawah ini untuk memasukkan API key Anda.\n\n## \ud83d\udccb Format Error Standar\n\nSemua error dikembalikan dalam format JSON:\n```json\n{\n  \"error\": {\n    \"kode\": \"KODE_ERROR\",\n    \"pesan\": \"Deskripsi error\",\n    \"field_tambahan\": \"jika ada\"\n  }\n}\n```\n\nKode error yang mungkin:\n- `TIDAK_BERWENANG` (401): API key tidak valid\n- `REQUEST_TIDAK_VALID` (422): Format request salah\n- `DATA_KURANG` (422): Data riwayat tidak lengkap\n- `AUTH_BELUM_DIKONFIGURASI` (503): Server belum setup API key\n\n## \ud83d\udcda Dokumentasi\n- Swagger UI: `/docs` (halaman ini)\n- ReDoc: `/redoc`\n- OpenAPI Schema: `/openapi.json`\n    ",
+    "version": "2.0.0"
   },
   "paths": {
     "/health": {
       "get": {
-        "summary": "Health",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Health check",
+        "description": "Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).\n\n**Response 200 (OK):**\n- `status`: \"ok\" jika model berhasil dimuat\n- `versi_model`: Versi model ML yang aktif (misal: \"v2\")\n- `komponen`: Daftar nama file komponen model\n- `jumlah_fitur`: Jumlah fitur yang digunakan model\n- `layanan_ai`: Status layanan AI tambahan (Gemini, dll)\n\n**Response 503 (Service Unavailable):**\n- `status`: \"model_tidak_dimuat\"\n- `error`: Deskripsi error saat memuat model\n- Catatan: Layanan tetap dapat melayani `/forecast` dengan fallback baseline",
         "operationId": "health_health_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Layanan sehat, model dimuat",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {},
+                "example": {
+                  "status": "ok",
+                  "versi_model": "v2",
+                  "komponen": [
+                    "forecast_model_v2_1_lgb.joblib",
+                    "forecast_model_v2_2_rf.joblib",
+                    "forecast_model_v2_3_et.joblib"
+                  ],
+                  "jumlah_fitur": 41,
+                  "layanan_ai": {
+                    "gemini": true
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model gagal dimuat (fallback tetap tersedia)",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "model_tidak_dimuat",
+                  "error": "FileNotFoundError: meta.json tidak ditemukan",
+                  "versi_model": "",
+                  "komponen": [],
+                  "jumlah_fitur": 0,
+                  "layanan_ai": {
+                    "gemini": false
+                  }
+                }
               }
             }
           }
@@ -23,7 +58,11 @@
     },
     "/api/v1/forecast": {
       "post": {
-        "summary": "Forecast",
+        "tags": [
+          "Forecast"
+        ],
+        "summary": "Prediksi stok komoditas",
+        "description": "Prediksi pemakaian dan saran stok untuk 30 komoditas pada tanggal tertentu.\n\n## \ud83d\udcca Input\n- **Riwayat komoditas**: Data pemakaian dan harga historis (minimal 28 hari)\n- **Riwayat harian**: Jumlah pelanggan online (opsional)\n- **Target service level**: 0.8 (80%) atau 0.9 (90%)\n- **Harga target**: Harga komoditas pada tanggal prediksi (default: harga terakhir)\n- **Hari habis**: Jumlah hari habis dalam 14 hari terakhir per komoditas (opsional)\n\n## \ud83c\udfaf Output\n- **Prediksi**: Estimasi pemakaian per komoditas\n- **Saran stok**: Rekomendasi jumlah stok dengan safety stock\n- **Sering habis**: Flag komoditas yang sering habis (jika data hari_habis_14 dikirim)\n- **Sumber**: \"model\" (prediksi ML) atau \"baseline\" (fallback)\n- **Fallback**: True jika model error, menggunakan baseline rata-rata 28 hari\n\n## \ud83d\udd11 Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## \u26a0\ufe0f Error yang Mungkin\n- **401 TIDAK_BERWENANG**: API key tidak valid\n- **422 REQUEST_TIDAK_VALID**: Format request salah (validasi Pydantic)\n- **422 DATA_KURANG**: Riwayat tidak lengkap (menu kurang, tanggal berlubang, < 28 hari)\n- **503 AUTH_BELUM_DIKONFIGURASI**: Server belum setup API key",
         "operationId": "forecast_api_v1_forecast_post",
         "requestBody": {
           "content": {
@@ -37,21 +76,94 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Prediksi berhasil",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ForecastResponse"
+                },
+                "example": {
+                  "cabang": "Cervino",
+                  "tanggal": "2026-11-01",
+                  "versi_model": "v2",
+                  "target_layanan": 0.8,
+                  "fallback": false,
+                  "hasil": [
+                    {
+                      "komoditas": "nasi",
+                      "prediksi": 42.5,
+                      "saran_stok": 48,
+                      "sering_habis": false,
+                      "sumber": "model"
+                    },
+                    {
+                      "komoditas": "ayam",
+                      "prediksi": 15.2,
+                      "saran_stok": 18,
+                      "sering_habis": true,
+                      "sumber": "model"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key tidak valid",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "kode": "TIDAK_BERWENANG",
+                    "pesan": "API key tidak valid."
+                  }
                 }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Data tidak valid",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                "examples": {
+                  "validation": {
+                    "summary": "Format request tidak valid",
+                    "value": {
+                      "error": {
+                        "kode": "REQUEST_TIDAK_VALID",
+                        "pesan": "Format request tidak valid.",
+                        "rincian": [
+                          {
+                            "lokasi": "tanggal",
+                            "pesan": "Input should be a valid date"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "data_kurang": {
+                    "summary": "Data riwayat tidak lengkap",
+                    "value": {
+                      "error": {
+                        "kode": "DATA_KURANG",
+                        "pesan": "Riwayat minimal 28 hari sebelum tanggal prediksi.",
+                        "hari_tersedia": 20
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "API key belum dikonfigurasi",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "kode": "AUTH_BELUM_DIKONFIGURASI",
+                    "pesan": "API_KEY belum dikonfigurasi pada server."
+                  }
                 }
               }
             }
@@ -66,6 +178,9 @@
     },
     "/api/v1/narasi": {
       "post": {
+        "tags": [
+          "Narrative"
+        ],
         "summary": "Narasi",
         "operationId": "narasi_api_v1_narasi_post",
         "requestBody": {
@@ -508,5 +623,23 @@
         "name": "X-API-Key"
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Health check dan status sistem"
+    },
+    {
+      "name": "Forecast",
+      "description": "Prediksi stok ML dengan ensemble model"
+    },
+    {
+      "name": "Narrative",
+      "description": "\ud83d\udea7 Narasi bisnis dari Gemini (Fase 2)"
+    },
+    {
+      "name": "Chatbot",
+      "description": "\ud83d\udea7 Intent detection & RAG chatbot (Fase 3)"
+    }
+  ]
 }
