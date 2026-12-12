@@ -3,7 +3,9 @@ title: Sambal Joelid AI Service
 emoji: 🌶️
 colorFrom: red
 colorTo: yellow
-sdk: docker
+sdk: gradio
+python_version: "3.12"
+app_file: hf_app.py
 app_port: 7860
 pinned: false
 ---
@@ -22,6 +24,15 @@ Panduan backend: [Integrasi Express](docs/EXPRESS_INTEGRATION.md).
 Deploy dan handover: [Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md).
 Kontrak kedua endpoint narasi: [Kontrak API](docs/KONTRAK_API.md). Evaluasi dan keterbatasan: [Model v2](docs/MODEL.md).
 Smoke test setelah server berjalan: `python scripts/smoke_test.py --api-key KEY`.
+
+HF Spaces memakai entrypoint `hf_app.py` untuk menjalankan FastAPI pada port 7860
+(atau `PORT` jika diset), dengan paket sistem `libgomp1` dari `packages.txt`.
+Ini workflow Python custom melalui SDK Gradio, bukan UI Gradio; verifikasi build
+dan runtime di Space sebelum dipakai produksi. `app_port` hanya berlaku pada
+SDK Docker; pada konfigurasi ini port ditentukan entrypoint.
+`Dockerfile` tetap tersedia untuk penggunaan lokal/Render.
+Entrypoint mempercayai seluruh forwarded headers; gunakan hanya di belakang
+proxy tepercaya yang membersihkan header dari klien.
 
 1. **Copy model files** ke `models/`: `meta.json`, `forecast_model_v2_1_lgb`, `v2_2_rf`, `v2_3_et`, `forecast_model_q80_v2`, `forecast_model_q90_v2` (.joblib).
 2. **Copy knowledge base** ke `knowledge/`: `menu_katalog.json`, `outlet_faq.json`, `sop_stok_operasional.json` (sudah tersedia di repo).
