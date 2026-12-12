@@ -1,9 +1,14 @@
 """Entrypoint FastAPI untuk Hugging Face Spaces dengan SDK Gradio."""
+import inspect
+import logging
 import os
 
 import uvicorn
 
 def build_app():
+    os.environ["GRADIO_SSR_MODE"] = "false"
+    os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
+
     from app.main import app
 
     try:
@@ -39,18 +44,46 @@ def build_app():
         btn = gr.Button("Cek Status Runtime")
         btn.click(fn=zerogpu_status_check, outputs=out)
 
-    mounted_app = gr.mount_gradio_app(app, demo, path="/ui")
+    mount_kwargs = {"path": "/ui"}
+    if "ssr_mode" in inspect.signature(gr.mount_gradio_app).parameters:
+        mount_kwargs["ssr_mode"] = False
+    mounted_app = gr.mount_gradio_app(app, demo, **mount_kwargs)
     return mounted_app
 
 
 app = build_app()
 
 
+def run_server():
+    port = int(os.environ.get("PORT", 7860))
+    try:
+        uvicorn.run(
+            app,
+            host="0.0.0.0",
+            port=port,
+            proxy_headers=True,
+            forwarded_allow_ips="*",
+        )
+    except SystemExit as error:
+        if error.code:
+            log = logging.getLogger("hf_app")
+            log.error(
+                "Uvicorn startup gagal pada port %s (pid=%s). "
+                "Jika address already in use, periksa listener lain/SSR atau proses ganda.",
+                port, os.getpid(),
+            )
+            # Hanya env allowlist dengan nilai terbatas; jangan log env/argv proses.
+            for name in ("PORT", "GRADIO_SERVER_PORT", "GRADIO_SSR_MODE"):
+                value = os.environ.get(name)
+                if value is None:
+                    safe_value = "<unset>"
+                elif name.endswith("PORT"):
+                    safe_value = value if value.isascii() and value.isdecimal() and len(value) <= 5 else "<invalid>"
+                else:
+                    safe_value = value if value in {"false", "False", "true", "True"} else "<invalid>"
+                log.error("Startup diagnostic %s=%s", name, safe_value)
+        raise
+
+
 if __name__ == "__main__":
-    uvicorn.run(
-        app,
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 7860)),
-        proxy_headers=True,
-        forwarded_allow_ips="*",
-    )
+    run_server()
