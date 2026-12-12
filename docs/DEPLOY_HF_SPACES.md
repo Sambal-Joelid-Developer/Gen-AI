@@ -1,6 +1,24 @@
 # Deploy ke Hugging Face Spaces
 
-Panduan deploy Docker Space untuk Sambal Joelid AI Service.
+Entrypoint SDK Gradio saat ini adalah `hf_app.py`; bagian Docker di bawah tetap
+menjadi panduan alternatif bila memilih SDK Docker.
+
+## SDK Gradio dan ZeroGPU
+
+`hf_app.py` membangun aplikasi melalui `build_app()`. Jika `spaces` tersedia,
+fungsi status ringan didaftarkan dengan `@spaces.GPU` dan terhubung ke tombol
+**Cek Status Runtime** pada Gradio minimal di `/ui`. Swagger tetap di `/docs`,
+ReDoc di `/redoc`, dan status model/layanan tersedia di `/health`.
+Root `/` tetap mengarah ke `/docs`; seluruh endpoint `/api/v1/*` tidak berubah
+dan tidak memanggil fungsi GPU. Menekan tombol status dapat meminta alokasi
+ZeroGPU meskipun fungsi tersebut hanya mengembalikan teks, bukan menjalankan
+komputasi CUDA. Pesan tombol bukan pengganti pemeriksaan `/health`.
+
+Import `spaces` dan `gradio` bersifat opsional: tanpa Gradio (misalnya lokal atau
+Docker), entrypoint mengembalikan FastAPI saja. Tidak ada import `torch` atau
+inisialisasi CUDA dalam entrypoint, dan requirements lokal tidak ditambah paket HF.
+Verifikasi startup di Space ZeroGPU setelah deploy; tes offline hanya memverifikasi
+registrasi dekorator/event dengan mock, bukan alokasi GPU atau pemeriksaan runtime HF.
 
 ## Prasyarat
 
