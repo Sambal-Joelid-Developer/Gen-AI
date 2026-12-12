@@ -1,17 +1,41 @@
+---
+title: Sambal Joelid AI Service
+emoji: 🌶️
+colorFrom: red
+colorTo: yellow
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # API ML Sambal Joelid (Cervino)
-`POST /api/v1/forecast`, `GET /health`. Model v2 = ensemble LightGBM tuning + RF + ET + median 28 hari; saran stok dari model kuantil q80/q90.
+**Layanan AI lengkap**: Prediksi Stok ML + Narasi Gemini + Intent & RAG Chatbot
+
+## Fitur
+1. **Prediksi Stok ML** (`POST /api/v1/forecast`) - Ensemble LightGBM + RF + ET + baseline, saran stok dari model kuantil q80/q90
+2. **Narasi AI** (`POST /api/v1/forecast/narrative`) - Narasi bisnis dari Gemini dengan anti-halusinasi
+   - Kontrak tim tetap tersedia melalui `POST /api/v1/narasi` (respons datar; bukan alias format narrative).
+3. **Intent & RAG Chatbot** (`POST /api/v1/intent`, `/api/v1/chat`, `GET /api/v1/rag/status`) - Chatbot stateless dengan RAG lightweight (TF-IDF hybrid)
 
 ## Setup
-1. Salin ke `models/`: `meta.json`, `forecast_model_v2_1_lgb`, `v2_2_rf`, `v2_3_et`, `forecast_model_q80_v2`, `forecast_model_q90_v2` (.joblib).
-2. `pip install -r requirements-dev.txt` lalu set `API_KEY` dan jalankan server:
+Panduan backend: [Integrasi Express](docs/EXPRESS_INTEGRATION.md).
+Deploy dan handover: [Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md).
+Kontrak kedua endpoint narasi: [Kontrak API](docs/KONTRAK_API.md). Evaluasi dan keterbatasan: [Model v2](docs/MODEL.md).
+Smoke test setelah server berjalan: `python scripts/smoke_test.py --api-key KEY`.
+
+1. **Copy model files** ke `models/`: `meta.json`, `forecast_model_v2_1_lgb`, `v2_2_rf`, `v2_3_et`, `forecast_model_q80_v2`, `forecast_model_q90_v2` (.joblib).
+2. **Copy knowledge base** ke `knowledge/`: `menu_katalog.json`, `outlet_faq.json`, `sop_stok_operasional.json` (sudah tersedia di repo).
+3. **Install dependencies**: `pip install -r requirements-dev.txt`
+4. **Set environment**: Copy `.env.example` ke `.env` dan isi `API_KEY` dan `GEMINI_API_KEY` (opsional untuk narasi & chatbot).
+5. **Run server**:
    - PowerShell: `$env:API_KEY="<kunci-rahasia>"; uvicorn app.main:app --port 7860`
    - Linux/macOS: `API_KEY=<kunci-rahasia> uvicorn app.main:app --port 7860`
-   - Pengembangan lokal tanpa API key (opsional): set `ALLOW_NO_AUTH=1` (jika `API_KEY` dan `ALLOW_NO_AUTH` keduanya tidak diset, `/api/v1/forecast` mengembalikan `503`).
-3. Tes: letakkan `master_cervino_long.csv`, `master_cervino_wide.csv`, `fe_cervino_long.csv` di `tests/data/`, jalankan `pytest -q`.
-4. Docker: `docker build -t sj-forecast . && docker run -p 7860:7860 -e API_KEY=<kunci-rahasia> sj-forecast`.
+   - Dev tanpa API key (opsional): set `ALLOW_NO_AUTH=1`
+6. **Test**: Letakkan CSV test di `tests/data/`, jalankan `pytest -q`.
+7. **Docker**: `docker build -t sj-forecast . && docker run -p 7860:7860 -e API_KEY=<key> -e GEMINI_API_KEY=<key> sj-forecast`.
 
 ## Autentikasi & Contoh Pemanggilan
-`POST /api/v1/forecast` mewajibkan header `X-API-Key` yang cocok dengan env `API_KEY` (`GET /health` tetap terbuka tanpa autentikasi).
+Semua endpoint `/api/v1/*` mewajibkan header `X-API-Key` yang cocok dengan `API_KEY` atau salah satu key di `API_KEYS` (`GET /health` tetap terbuka tanpa autentikasi).
 
 ```bash
 curl http://localhost:7860/health

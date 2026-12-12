@@ -1,0 +1,86 @@
+[
+  {
+    "id": "faq_lokasi",
+    "judul": "Lokasi dan Alamat Outlet Cervino",
+    "kategori": "outlet_info",
+    "konten": "Sambal Joelid cabang Cervino berlokasi di [Alamat lengkap akan dikonfirmasi oleh tim - saat ini mengikuti sistem operasional Cervino]. Untuk informasi lokasi terbaru dan akses, silakan konfirmasi ke staf atau admin.",
+    "kata_kunci": ["lokasi", "alamat", "cervino", "cabang", "dimana", "tempatnya"]
+  },
+  {
+    "id": "faq_jam_operasional",
+    "judul": "Jam Buka dan Tutup",
+    "kategori": "outlet_info",
+    "konten": "Jam operasional Sambal Joelid Cervino: [Jadwal operasional mengikuti kebijakan cabang Cervino]. Untuk memastikan outlet buka, silakan hubungi outlet atau cek informasi terbaru dari staf.",
+    "kata_kunci": ["jam buka", "jam tutup", "operasional", "buka", "tutup", "kapan"]
+  },
+  {
+    "id": "faq_cara_pesan",
+    "judul": "Cara Memesan",
+    "kategori": "pemesanan",
+    "konten": "Sambal Joelid Cervino melayani: 1) Dine-in (makan di tempat), 2) Takeaway (bawa pulang), 3) Pemesanan via WhatsApp atau telepon untuk pre-order. Untuk pemesanan online atau delivery, silakan konfirmasi ketersediaan layanan ke outlet.",
+    "kata_kunci": ["cara pesan", "pemesanan", "order", "beli", "dine-in", "takeaway", "delivery"]
+  },
+  {
+    "id": "faq_pembayaran",
+    "judul": "Metode Pembayaran",
+    "kategori": "pembayaran",
+    "konten": "Metode pembayaran yang diterima: Tunai (cash), Transfer bank, E-wallet (konfirmasi jenis e-wallet yang tersedia ke kasir). Untuk detail metode pembayaran spesifik yang tersedia hari ini, tanyakan langsung ke staf outlet.",
+    "kata_kunci": ["bayar", "pembayaran", "metode", "cash", "tunai", "transfer", "e-wallet"]
+  },
+  {
+    "id": "faq_menu_favorit",
+    "judul": "Menu Favorit dan Rekomendasi",
+    "kategori": "menu",
+    "konten": "Menu andalan Sambal Joelid: Ayam goreng/sambal, Cumi goreng/sambal, Lele goreng, dan Nasi dengan lauk pilihan. Semua menu disajikan dengan sambal khas yang pedas dan gurih. Untuk rekomendasi hari ini berdasarkan ketersediaan, tanyakan ke staf.",
+    "kata_kunci": ["favorit", "rekomendasi", "menu enak", "populer", "best seller"]
+  },
+  {
+    "id": "faq_sambal_level",
+    "judul": "Level Kepedasan Sambal",
+    "kategori": "menu",
+    "konten": "Sambal Joelid dikenal dengan sambal pedasnya. Untuk menyesuaikan level pedas, pelanggan bisa request ke staf saat memesan: pedas sedang, pedas, atau extra pedas. Sambal disajikan terpisah sehingga bisa disesuaikan selera.",
+    "kata_kunci": ["pedas", "sambal", "level", "kepedasan", "sedang", "extra"]
+  },
+  {
+    "id": "faq_vegetarian",
+    "judul": "Pilihan Menu Vegetarian",
+    "kategori": "menu",
+    "konten": "Menu vegetarian yang tersedia: Tahu goreng/sambal, Tempe goreng/sambal, Sayur (kangkung, kol, terong, toge, jukut), dan Nasi. Semua diolah tanpa campuran daging, cocok untuk vegetarian.",
+    "kata_kunci": ["vegetarian", "tanpa daging", "sayur", "nabati", "vegan"]
+  },
+  {
+    "id": "faq_porsi_dan_harga",
+    "judul": "Informasi Porsi dan Harga",
+    "kategori": "menu",
+    "konten": "Harga menu mengikuti daftar harga aktual outlet Cervino dan dapat berubah sewaktu-waktu. Untuk informasi harga terkini dan pilihan porsi (reguler/jumbo jika ada), silakan tanyakan langsung ke staf atau cek menu di outlet.",
+    "kata_kunci": ["harga", "porsi", "berapa", "biaya", "menu price"]
+  },
+  {
+    "id": "faq_paket_catering",
+    "judul": "Paket Catering dan Pesanan Grup",
+    "kategori": "pemesanan",
+    "konten": "Sambal Joelid menerima pesanan untuk acara/catering dalam jumlah banyak. Untuk pemesanan grup atau paket catering, harap hubungi outlet minimal H-1 untuk koordinasi menu, jumlah porsi, dan waktu pengambilan.",
+    "kata_kunci": ["catering", "grup", "acara", "banyak", "pesta", "event"]
+  },
+  {
+    "id": "faq_komplain",
+    "judul": "Cara Komplain atau Feedback",
+    "kategori": "layanan",
+    "konten": "Jika ada keluhan, masalah dengan pesanan, atau feedback: 1) Sampaikan langsung ke staf outlet, 2) Hubungi admin/customer service untuk eskalasi, 3) Kami akan segera follow-up dan selesaikan masalah. Kepuasan pelanggan adalah prioritas kami.",
+    "kata_kunci": ["komplain", "keluhan", "masalah", "feedback", "salah", "tidak puas"]
+  },
+  {
+    "id": "faq_stok_habis",
+    "judul": "Jika Menu Habis Stok",
+    "kategori": "operasional",
+    "konten": "Beberapa menu populer (seperti cumi, ayam) kadang habis stok terutama saat jam ramai. Jika menu yang diinginkan habis, staf akan informasikan menu alternatif atau estimasi waktu tersedia. Untuk memastikan ketersediaan menu tertentu, bisa pre-order via WhatsApp.",
+    "kata_kunci": ["habis", "stok", "kosong", "tidak ada", "sold out"]
+  },
+  {
+    "id": "faq_hygiene",
+    "judul": "Kebersihan dan Standar Kesehatan",
+    "kategori": "operasional",
+    "konten": "Sambal Joelid mengutamakan kebersihan dan standar kesehatan dalam pengolahan makanan. Semua bahan segar diproses dengan standar higienis. Area dapur dan makan dibersihkan secara berkala.",
+    "kata_kunci": ["bersih", "hygiene", "sehat", "standar", "kesehatan"]
+  }
+]

@@ -8,7 +8,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from .schemas import HasilKomoditas
+from .schemas import ErrorResponse, HasilKomoditas
 
 log = logging.getLogger("forecast.narasi")
 router = APIRouter()
@@ -81,7 +81,15 @@ def _gemini(f: dict, key: str, model: str) -> Narasi:
     return n
 
 
-@router.post("/api/v1/narasi", response_model=NarasiResponse)
+@router.post(
+    "/api/v1/narasi",
+    response_model=NarasiResponse,
+    responses={
+        401: {"model": ErrorResponse, "description": "API key tidak valid atau tidak dikirim."},
+        422: {"model": ErrorResponse, "description": "Format request tidak valid."},
+        503: {"model": ErrorResponse, "description": "Autentikasi belum dikonfigurasi."},
+    },
+)
 def narasi(req: NarasiRequest):
     f = _fakta(req)
     key = os.environ.get("GEMINI_API_KEY")

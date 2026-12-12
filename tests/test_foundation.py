@@ -310,7 +310,7 @@ def test_auth_allow_no_auth_bypass(client, monkeypatch):
 
 def test_cors_headers_present(client):
     """Response harus memiliki CORS headers."""
-    r = client.get("/health")
+    r = client.get("/health", headers={"Origin": "https://example.com"})
     assert "access-control-allow-origin" in r.headers
 
 

@@ -1,6 +1,8 @@
 # Kontrak API Prediksi Stok (draf, 11 Des 2026; sesuai `app/schemas.py`, `app/main.py`, `app/auth.py`)
 
-Pemilik: Haikal (AI-1). Konsumen: backend Express (Danar). Sumber kebenaran: `app/schemas.py` dan `docs/openapi.json`.
+Pemilik: Haikal (AI-1). Konsumen: backend Express (Danar). Sumber kebenaran: `app/schemas.py`, `app/narasi.py`, dan `docs/openapi.json` (snapshot schema runtime `/openapi.json`).
+
+Perbarui snapshot setelah perubahan route/schema dengan `python scripts/export_openapi.py` menggunakan environment dependency proyek. Tes kontrak membandingkan snapshot dengan schema runtime.
 
 ## 1. Dasar
 
@@ -11,6 +13,9 @@ Pemilik: Haikal (AI-1). Konsumen: backend Express (Danar). Sumber kebenaran: `ap
 | Auth | header `X-API-Key` (dikirim lewat kanal privat, simpan di env backend) |
 | `GET /health` | tanpa auth |
 | `POST /api/v1/forecast` | wajib auth |
+| `POST /api/v1/narasi` | wajib auth; kontrak tim, respons datar |
+| `POST /api/v1/forecast/narrative` | wajib auth; respons bertingkat |
+| `POST /api/v1/intent`, `POST /api/v1/chat`, `GET /api/v1/rag/status` | wajib auth |
 
 Server menerima key dari `API_KEY` atau `API_KEYS` (multi-key, mis. `express-prod:...`); backend sebaiknya punya key sendiri.
 
@@ -27,6 +32,9 @@ API hanya dipanggil dari backend, tidak dari frontend.
 | `harga` | `{menu: number}` | default harga terakhir | harga pada H |
 | `target_layanan` | number | default `0.8` | `0.8` atau `0.9` |
 | `hari_habis_14` | `{menu: int}` | default `null` | hari habis dalam 14 hari |
+| `sertakan_narasi` | boolean | default `false` | sertakan objek narasi pada response forecast |
+| `gaya_bahasa` | string | default `"operasional"` | `ringkas`, `operasional`, `eksekutif` |
+| `catatan_tambahan` | string/null | default `null` | maksimal 500 karakter |
 
 Field lain di level teratas ditolak.
 
@@ -76,6 +84,7 @@ Contoh (dipotong, angka ilustratif):
 | `hasil[].sering_habis` | `true`/`false`/`null` (`null` jika `hari_habis_14` tidak dikirim) |
 | `hasil[].sumber` | `"model"` atau `"baseline"` |
 | `hasil[].catatan` | keterangan tambahan |
+| `narasi` | objek NarasiStok atau null; diisi bila diminta dan layanan tersedia (lihat bagian 8) |
 
 `the_tawar` dan `badak` tidak dimodelkan; nilainya dari median 28 hari.
 
@@ -96,16 +105,17 @@ Semua error memakai bentuk ini:
 | 422 | `REQUEST_TIDAK_VALID` | format salah; `rincian[]` = `{lokasi, pesan}`, maks 20 | perbaiki request |
 | 503 | `AUTH_BELUM_DIKONFIGURASI` | `API_KEY` belum diisi di server | hubungi Haikal/Aldi |
 
-Catatan: skema error 422 bawaan di `openapi.json` tidak sesuai bentuk di atas; ikuti dokumen ini.
+Schema error 401/422/503 endpoint bisnis pada `openapi.json` memakai `ErrorResponse`, sesuai envelope di atas. Intent/chat juga dapat mengembalikan 503 `SERVICE_UNAVAILABLE` jika layanan belum tersedia. Health memiliki bentuk respons tersendiri.
 
 ### `GET /health`
 
 - 200: `{"status": "ok", "versi_model": "v2", "komponen": [...], "jumlah_fitur": 41, "layanan_ai": {"gemini": true}}`
 - 503: `status` = `"model_tidak_dimuat"`, berisi `error` dan field yang sama dengan 200 (kosong/0). Pada kondisi ini `/forecast` tetap membalas 200 dengan `fallback: true`.
+- `layanan_ai` juga memuat `rag: {ready, jumlah_dokumen}`. Status Gemini menunjukkan key dikonfigurasi, bukan bukti panggilan API berhasil.
 
 ## 5. Integrasi
 
-- Timeout 60–90 detik (cold start), retry maksimal 2 kali hanya untuk timeout/502/504.
+- Ikuti kebijakan client pada [Integrasi Express](EXPRESS_INTEGRATION.md): timeout per endpoint, maksimal satu retry setelah 3 detik hanya untuk HTTP 502/503/504; timeout/network error tidak di-retry. Timeout SDK bukan deadline seluruh endpoint; cold start dapat memerlukan penyesuaian timeout client.
 - Jika tetap gagal, tampilkan prediksi terakhir dari database beserta tanggalnya.
 - Payload penuh sekitar 650 KB (per data s.d. 31 Okt) dan bertambah tiap hari; pastikan batas body mencukupi.
 
@@ -137,4 +147,27 @@ Contoh respons 200 (hasil uji lokal, 1 menu):
 ```
 
 - `sumber` = `"template"` (dengan `model: null`) jika Gemini tidak tersedia atau jawabannya ditolak; tetap HTTP 200.
-- Server menunggu Gemini sekitar 20 detik; teks bisa berbeda antar panggilan, jadi simpan hasilnya di database.
+- Timeout panggilan Gemini memakai `GEMINI_TIMEOUT` (default 20 detik); teks bisa berbeda antar panggilan, jadi simpan hasilnya di database.
+- `cabang` wajib, maksimal 50 karakter; `ringkasan` 1–800 karakter dan `rekomendasi` 1–5 string.
+- Implementasi kompatibilitas tetap memakai jalur REST sendiri agar perilaku kontrak tim tidak berubah saat sinkronisasi.
+
+## 8. Endpoint `POST /api/v1/forecast/narrative`
+
+Endpoint tambahan ini tidak mengganti `/api/v1/narasi`. Keduanya memakai auth dan envelope error yang sama, tetapi request dan response tidak identik.
+
+Request:
+- `tanggal` dan `hasil[]` wajib (minimal 1 item, tanpa batas maksimum eksplisit).
+- `cabang` default `"Cervino"`; `target_layanan` default `0.8` (0.8 atau 0.9); `fallback` default `false`.
+- `gaya_bahasa`: `ringkas`/`operasional`/`eksekutif`, default `operasional`.
+- `catatan_tambahan`: string maksimal 500 karakter atau null.
+- Field tambahan ditolak. Jangan kirim respons forecast utuh: petakan field yang diterima; hapus `versi_model`, `alasan_fallback`, dan `narasi`.
+
+Response bertingkat:
+- `cabang`, `tanggal`, `target_layanan`, `gaya_bahasa`.
+- `statistik`: `total_komoditas`, `total_prediksi`, `total_saran_stok`, `jumlah_sering_habis`, `jumlah_pakai_baseline`, `top_komoditas` (dihitung deterministik).
+- `narasi` (NarasiStok): `ringkasan`, `prioritas_restock[]` (`komoditas`, `prediksi`, `saran_stok`, `alasan`), `peringatan_stok[]`, `rekomendasi_operasional[]`, `sumber_narasi`, `model_ai`, `catatan_fallback`.
+- `sumber_narasi` = `gemini` atau `template_fallback`; fallback tetap HTTP 200 dengan `model_ai: null`.
+
+Endpoint narrative, intent, dan chat memakai GeminiService bersama dengan `GEMINI_TIMEOUT_SECONDS` (default 30 detik). `/api/v1/narasi` tetap memakai `GEMINI_TIMEOUT` (default 20 detik); kedua variabel independen, bukan alias. Keduanya memakai `GEMINI_API_KEY` dan `GEMINI_MODEL`, default model `gemini-3.5-flash-lite` bila env tidak diset.
+
+Validasi narasi tidak menjamin seluruh teks bebas halusinasi: endpoint kompatibilitas memeriksa token angka, sedangkan narrative memeriksa nama/angka pada prioritas restock. Lihat [Integrasi Express](EXPRESS_INTEGRATION.md) untuk intent, chat, RAG, dan batas otorisasi backend.
