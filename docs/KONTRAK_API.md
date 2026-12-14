@@ -1,4 +1,4 @@
-# Kontrak API Prediksi Stok (draf, 11 Des 2026; sesuai `app/schemas.py`, `app/main.py`, `app/auth.py`)
+# Kontrak API Sambal Joelid
 
 Pemilik: Haikal (AI-1). Konsumen: backend Express (Danar). Sumber kebenaran: `app/schemas.py`, `app/narasi.py`, dan `docs/openapi.json` (snapshot schema runtime `/openapi.json`).
 
@@ -8,7 +8,7 @@ Perbarui snapshot setelah perubahan route/schema dengan `python scripts/export_o
 
 | Item | Nilai |
 |---|---|
-| Base URL | menyusul (setelah deploy) |
+| Base URL | https://hafourenai-sambal-joelid-ai.hf.space |
 | Format | JSON |
 | Auth | header `X-API-Key` (dikirim lewat kanal privat, simpan di env backend) |
 | `GET /health` | tanpa auth |
@@ -92,7 +92,7 @@ Nama menu dan cabang tidak peka huruf besar/kecil; `hasil[].komoditas` selalu hu
 
 ## 4. Error
 
-Semua error memakai bentuk ini:
+Error terkelola memakai bentuk ini (error internal 500/gateway tidak dijamin JSON):
 
 ```json
 {"error": {"kode": "TIDAK_BERWENANG", "pesan": "API key tidak valid."}}
@@ -110,7 +110,7 @@ Schema error 401/422/503 endpoint bisnis pada `openapi.json` memakai `ErrorRespo
 ### `GET /health`
 
 - 200: `{"status": "ok", "versi_model": "v2", "komponen": [...], "jumlah_fitur": 41, "layanan_ai": {"gemini": true}}`
-- 503: `status` = `"model_tidak_dimuat"`, berisi `error` dan field yang sama dengan 200 (kosong/0). Pada kondisi ini `/forecast` tetap membalas 200 dengan `fallback: true`.
+- 503: `status` = `"model_tidak_dimuat"`, berisi `error` dan field model kosong/0. Pada kondisi ini `/api/v1/forecast` tetap dapat membalas 200 dengan `fallback: true` jika riwayat valid.
 - `layanan_ai` juga memuat `rag: {ready, jumlah_dokumen}`. Status Gemini menunjukkan key dikonfigurasi, bukan bukti panggilan API berhasil.
 
 ## 5. Integrasi

@@ -4,7 +4,7 @@ Alur: **Frontend → Backend Express → FastAPI AI Service**.
 `X-API-Key` **TIDAK BOLEH** ditaruh di kode frontend browser. Simpan di environment server Express:
 
 ```dotenv
-AI_SERVICE_URL=https://nama-space.hf.space
+AI_SERVICE_URL=https://hafourenai-sambal-joelid-ai.hf.space
 AI_SERVICE_API_KEY=isi-key-server
 ```
 
@@ -72,6 +72,8 @@ Pembatalan fetch tidak menjamin pekerjaan server ikut berhenti.
 
 Client melempar `AIServiceError` dengan `{status, kode, pesan, rincian}`.
 Detail tambahan DATA_KURANG dipertahankan dalam `rincian` bila field itu tidak tersedia.
+Router contoh meneruskannya sebagai `{status, kode, pesan, rincian}`, bukan envelope
+`{error: {...}}` FastAPI. Error selain `AIServiceError` diteruskan ke error handler aplikasi.
 
 | Status / kode | Tindakan Express |
 |---|---|
@@ -87,7 +89,8 @@ Detail tambahan DATA_KURANG dipertahankan dalam `rincian` bila field itu tidak t
 
 Buka `/docs`, klik **Authorize**, masukkan nilai key saja, pilih endpoint → **Try it out** → **Execute**.
 Otorisasi dipertahankan saat refresh; logout Authorize setelah memakai komputer bersama.
-Contoh narrative, intent, dan chat tersedia di UI. Forecast memerlukan riwayat lengkap.
+Contoh semua request tersedia di UI. Forecast memakai 30 menu selama 28 hari ilustratif untuk 2026-05-29;
+ganti dengan riwayat produksi sejak 2026-05-01 sampai H-1 untuk prediksi operasional.
 Root mengarah ke Swagger; tautan `/redoc`, `/openapi.json`, `/health` tersedia pada deskripsi.
 
 Contoh Bash (gunakan `curl.exe` bila PowerShell mengalias curl):
@@ -107,7 +110,7 @@ curl "$AI_SERVICE_URL/api/v1/forecast" -H "X-API-Key: $AI_SERVICE_API_KEY" -H 'C
 ## Smoke test tanpa pip
 
 ```bash
-python scripts/smoke_test.py --url https://nama-space.hf.space --api-key KEY --timeout 60
+python scripts/smoke_test.py --url https://hafourenai-sambal-joelid-ai.hf.space --api-key KEY --timeout 90
 # Space private: tambahkan --hf-token TOKEN
 ```
 

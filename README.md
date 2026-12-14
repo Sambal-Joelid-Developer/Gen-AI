@@ -10,53 +10,118 @@ app_port: 7860
 pinned: false
 ---
 
-# API ML Sambal Joelid (Cervino)
-**Layanan AI lengkap**: Prediksi Stok ML + Narasi Gemini + Intent & RAG Chatbot
+# Sambal Joelid AI Service
 
-## Fitur
-1. **Prediksi Stok ML** (`POST /api/v1/forecast`) - Ensemble LightGBM + RF + ET + baseline, saran stok dari model kuantil q80/q90
-2. **Narasi AI** (`POST /api/v1/forecast/narrative`) - Narasi bisnis dari Gemini dengan anti-halusinasi
-   - Kontrak tim tetap tersedia melalui `POST /api/v1/narasi` (respons datar; bukan alias format narrative).
-3. **Intent & RAG Chatbot** (`POST /api/v1/intent`, `/api/v1/chat`, `GET /api/v1/rag/status`) - Chatbot stateless dengan RAG lightweight (TF-IDF hybrid)
+API untuk prediksi pemakaian dan saran stok cabang Cervino, narasi stok, serta intent dan chatbot RAG.
+Backend Express mengirim riwayat/konteks operasional dan menerima JSON; layanan tidak menyimpan percakapan atau membuat pesanan.
 
-## Setup
-Panduan backend: [Integrasi Express](docs/EXPRESS_INTEGRATION.md).
-Deploy dan handover: [Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md).
-Kontrak kedua endpoint narasi: [Kontrak API](docs/KONTRAK_API.md). Evaluasi dan keterbatasan: [Model v2](docs/MODEL.md).
-Smoke test setelah server berjalan: `python scripts/smoke_test.py --api-key KEY`.
+## URL Produksi & Dokumentasi
 
-HF Spaces memakai entrypoint `hf_app.py` untuk menjalankan FastAPI pada port 7860
-(atau `PORT` jika diset), dengan paket sistem `libgomp1` dari `packages.txt`.
-Ini workflow Python custom melalui SDK Gradio, bukan UI Gradio; verifikasi build
-dan runtime di Space sebelum dipakai produksi. `app_port` hanya berlaku pada
-SDK Docker; pada konfigurasi ini port ditentukan entrypoint.
-`Dockerfile` tetap tersedia untuk penggunaan lokal/Render.
-Entrypoint mempercayai seluruh forwarded headers; gunakan hanya di belakang
-proxy tepercaya yang membersihkan header dari klien.
+- Base URL: https://hafourenai-sambal-joelid-ai.hf.space
+- Swagger UI: https://hafourenai-sambal-joelid-ai.hf.space/docs
+- ReDoc: https://hafourenai-sambal-joelid-ai.hf.space/redoc
+- OpenAPI: https://hafourenai-sambal-joelid-ai.hf.space/openapi.json
+- Health: https://hafourenai-sambal-joelid-ai.hf.space/health
 
-1. **Copy model files** ke `models/`: `meta.json`, `forecast_model_v2_1_lgb`, `v2_2_rf`, `v2_3_et`, `forecast_model_q80_v2`, `forecast_model_q90_v2` (.joblib).
-2. **Copy knowledge base** ke `knowledge/`: `menu_katalog.json`, `outlet_faq.json`, `sop_stok_operasional.json` (sudah tersedia di repo).
-3. **Install dependencies**: `pip install -r requirements-dev.txt`
-4. **Set environment**: Copy `.env.example` ke `.env` dan isi `API_KEY` dan `GEMINI_API_KEY` (opsional untuk narasi & chatbot).
-5. **Run server**:
-   - PowerShell: `$env:API_KEY="<kunci-rahasia>"; uvicorn app.main:app --port 7860`
-   - Linux/macOS: `API_KEY=<kunci-rahasia> uvicorn app.main:app --port 7860`
-   - Dev tanpa API key (opsional): set `ALLOW_NO_AUTH=1`
-6. **Test**: Letakkan CSV test di `tests/data/`, jalankan `pytest -q`.
-7. **Docker**: `docker build -t sj-forecast . && docker run -p 7860:7860 -e API_KEY=<key> -e GEMINI_API_KEY=<key> sj-forecast`.
+Di Swagger, klik **Authorize** dan masukkan nilai API key saja, tanpa `Bearer` atau label key.
+Otorisasi bertahan saat refresh; keluar dari Authorize setelah memakai komputer bersama.
+Space dapat mengalami cold start; periksa `/health` sebelum pengujian dan sesuaikan timeout client.
 
-## Autentikasi & Contoh Pemanggilan
-Semua endpoint `/api/v1/*` mewajibkan header `X-API-Key` yang cocok dengan `API_KEY` atau salah satu key di `API_KEYS` (`GET /health` tetap terbuka tanpa autentikasi).
+## Daftar Endpoint
 
-```bash
-curl http://localhost:7860/health
-python scripts/contoh_request.py --url http://localhost:7860 --tanggal 2026-11-01 --api-key <kunci-rahasia>
+| Method | Path | Auth | Fungsi |
+|---|---|---|---|
+| GET | `/` | Publik | Redirect ke `/docs` |
+| GET | `/health` | Publik | Status model, Gemini, dan RAG |
+| GET | `/docs` | Publik | Swagger UI |
+| GET | `/redoc` | Publik | ReDoc |
+| GET | `/openapi.json` | Publik | Skema OpenAPI runtime |
+| POST | `/api/v1/forecast` | `X-API-Key` | Prediksi dan saran stok 30 menu |
+| POST | `/api/v1/narasi` | `X-API-Key` | Narasi datar; menerima respons forecast utuh |
+| POST | `/api/v1/forecast/narrative` | `X-API-Key` | Statistik dan narasi bertingkat; field ekstra ditolak |
+| POST | `/api/v1/intent` | `X-API-Key` | Klasifikasi pesan dan ekstraksi entitas |
+| POST | `/api/v1/chat` | `X-API-Key` | Jawaban dengan riwayat dan konteks dari Express |
+| GET | `/api/v1/rag/status` | `X-API-Key` | Kesiapan dan sumber knowledge base |
+
+Forecast produksi memakai riwayat 30 menu sejak 2026-05-01 sampai H-1 tanpa celah, minimal 28 hari.
+Contoh Swagger memakai 28 hari ilustratif untuk 2026-05-29, bukan data penjualan produksi.
+Jika model gagal, forecast memakai baseline rata-rata 28 hari dan `fallback=true`.
+Tanpa Gemini atau saat jawabannya ditolak, narasi memakai template dan intent/chat memakai aturan atau RAG.
+Fallback tetap dapat menghasilkan HTTP 200; periksa field sumber dan catatan fallback.
+Prediksi bukan stok aktual; Express harus memasok harga/ketersediaan dan memvalidasi akses staf.
+
+## Menjalankan Secara Lokal
+
+Gunakan Python 3.12. Perintah berikut untuk PowerShell dari root repository.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
 ```
 
-## Deploy ke Render
-- **Blueprint**: Gunakan [render.yaml](render.yaml) (Docker Web Service, plan `free`, region `singapore`, health check `/health`, `PORT` disuntikkan otomatis oleh Render dan dibaca oleh `Dockerfile` dengan default `7860`).
-- **Environment variable**: Isi `API_KEY` langsung di dashboard Render saat menerapkan Blueprint (`sync: false` agar tidak disimpan di repo).
-- **URL layanan**: `<akan-diperbarui-setelah-deploy>` (mis. `https://sj-forecast-api.onrender.com`).
-- **Cold start & verifikasi**: Layanan plan `free` akan tidur setelah tidak aktif beberapa menit; panggilan pertama setelah tidur dapat memerlukan waktu lebih lama. Cek kesiapan dengan `GET <URL>/health` (harus mengembalikan `status: "ok"`).
+Isi `.env` sebelum menjalankan server:
 
-`scikit-learn` harus 1.6.1 (versi latih model). Env opsional: `CERVINO_MODEL_DIR`, `SERING_HABIS_MIN_HARI` (default 3, asumsi), `ALLOW_NO_AUTH` (`1` hanya untuk dev/tes lokal).
+```dotenv
+API_KEY=isi-kunci-server-lokal
+API_KEYS=
+GEMINI_API_KEY=
+ALLOW_NO_AUTH=
+```
+
+Jangan commit `.env`. `GEMINI_API_KEY` opsional; kosong berarti memakai jalur tanpa Gemini.
+`API_KEYS` mendukung rotasi key dengan format `label:key,label:key`; kirim hanya nilai key di header.
+Jangan aktifkan `ALLOW_NO_AUTH=1` di produksi.
+
+Unduh model Git LFS dan periksa artefak sebelum startup:
+
+```powershell
+git lfs install
+git lfs fetch origin main
+git lfs checkout
+python scripts/validate_package.py
+python -m uvicorn app.main:app --host 127.0.0.1 --port 7860
+```
+
+Jalankan smoke test dari terminal kedua dengan environment yang sama:
+
+```powershell
+python scripts/smoke_test.py --url http://localhost:7860 --api-key isi-kunci-server-lokal --timeout 90
+```
+
+Health 503 berarti model tidak dimuat; forecast masih dapat memakai baseline jika riwayat valid.
+Status `layanan_ai.gemini` hanya menunjukkan key dikonfigurasi, bukan bukti panggilan Gemini berhasil.
+Smoke test juga menerima fallback HTTP 200; periksa `source` dalam hasilnya.
+
+## Deploy (Hugging Face Spaces)
+
+Space aktif: [hafourenai/sambal-joelid-ai](https://huggingface.co/spaces/hafourenai/sambal-joelid-ai).
+Frontmatter memakai `sdk: gradio`, Python 3.12, dan entrypoint `hf_app.py`.
+Entrypoint menjalankan FastAPI pada port 7860 (atau `PORT`) dan memasang Gradio minimal di `/ui`.
+`GRADIO_SSR_MODE=false` ditetapkan sebelum import Gradio untuk menghindari server SSR tambahan.
+Tombol status `/ui` memanggil fungsi `@spaces.GPU` untuk ZeroGPU; endpoint API tidak memakai GPU.
+
+- `packages.txt` memasang `libgomp1` untuk model.
+- File `.joblib` harus berupa biner Git LFS penuh, bukan pointer.
+- Secrets: `API_KEY`/`API_KEYS` dan opsional `GEMINI_API_KEY`.
+- Variables: model Gemini, timeout, path data/model, CORS, dan logging sesuai kebutuhan.
+- Jangan mengubah YAML frontmatter saat memperbarui isi README.
+
+```powershell
+git lfs fetch origin main
+git lfs checkout
+git lfs push --all hf main
+git push hf main
+```
+
+Detail konfigurasi, remote, verifikasi, dan diagnosis: [Deploy Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md).
+`Dockerfile` tetap tersedia untuk self-hosted/lokal, bukan deployment Space aktif.
+
+## Referensi Dokumen
+
+- [Kontrak API](docs/KONTRAK_API.md): field JSON, validasi riwayat, error, dan dua kontrak narasi.
+- [Integrasi Express](docs/EXPRESS_INTEGRATION.md): timeout, retry, middleware, dan pemetaan respons.
+- [Deploy Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md): konfigurasi Space dan pengiriman artefak LFS.
+- [Contoh Express](examples/express/): client ESM dan router dengan autentikasi pengguna/staf.
+- [Evaluasi model](docs/MODEL.md): metrik dan keterbatasan prediksi.

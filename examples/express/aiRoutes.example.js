@@ -3,6 +3,7 @@ import * as ai from './aiServiceClient.js';
 
 // Mount setelah express.json(): app.use('/api/ai', createAiRouter({...})).
 // Inject middleware auth aplikasi serta adapter database project Express.
+// Upstream Hugging Face Spaces: https://hafourenai-sambal-joelid-ai.hf.space.
 export function createAiRouter({ requireUser, requireStaff, loadCatalog, loadForecast }) {
   const router = Router();
   router.use(requireUser);

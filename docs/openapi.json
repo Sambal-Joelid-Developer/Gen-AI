@@ -2,17 +2,27 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Sambal Joelid AI Service",
-    "description": "\n# Layanan AI Terintegrasi untuk Sambal Joelid\n\nLayanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joelid:\n\n## 🎯 Fitur Utama\n\n### 1. Prediksi Stok ML (Tersedia)\n- Prediksi pemakaian komoditas per cabang menggunakan ensemble model (LightGBM + RF + ET)\n- Rekomendasi stok pengaman dengan target service level 80% atau 90%\n- Deteksi komoditas yang sering habis stok\n- Fallback otomatis ke baseline jika model gagal\n\n### 2. Narasi Bisnis Gemini (Tersedia - Fase 2)\n- Generate narasi bisnis dari hasil prediksi dengan Gemini AI\n- Statistik deterministik dan prioritas restock otomatis\n- Anti-halusinasi: validasi ketat nama komoditas dan angka\n- Fallback template jika Gemini tidak tersedia atau error\n- Tiga gaya bahasa: ringkas, operasional, eksekutif\n\n### 3. Intent & RAG Chatbot (Tersedia - Fase 3)\n- Deteksi intent (sapaan, tanya menu, pemesanan, stok, outlet, komplain)\n- RAG lightweight dengan TF-IDF hybrid (word + char n-grams)\n- Knowledge base: 30 menu, FAQ outlet, SOP operasional\n- Stateless chatbot dengan konteks live dari Express\n- Jawaban berbasis konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh\n- Fallback deterministik tanpa Gemini\n\n## 🔐 Autentikasi\n\nEndpoint `/api/v1/*` memerlukan API key; `/`, `/health`, `/docs`, `/redoc`, dan `/openapi.json` bersifat publik:\n\n```\nX-API-Key: your-api-key-here\n```\n\nGunakan tombol **Authorize** 🔓 di bawah ini untuk memasukkan API key Anda.\n\n## 📋 Format Error Standar\n\nSemua error dikembalikan dalam format JSON:\n```json\n{\n  \"error\": {\n    \"kode\": \"KODE_ERROR\",\n    \"pesan\": \"Deskripsi error\",\n    \"field_tambahan\": \"jika ada\"\n  }\n}\n```\n\nKode error yang mungkin:\n- `TIDAK_BERWENANG` (401): API key tidak valid\n- `REQUEST_TIDAK_VALID` (422): Format request salah\n- `DATA_KURANG` (422): Data riwayat tidak lengkap\n- `AUTH_BELUM_DIKONFIGURASI` (503): Server belum setup API key\n\n## 📚 Dokumentasi\n- Swagger UI: `/docs` (halaman ini)\n- ReDoc: `/redoc`\n- OpenAPI Schema: `/openapi.json`\n- Status layanan: `/health`\n    ",
+    "description": "\nPrediksi pemakaian dan saran stok cabang Cervino, narasi stok, serta intent dan chatbot RAG untuk backend Express.\n\n## Autentikasi\nEndpoint `/api/v1/*` memerlukan header `X-API-Key`.\nKlik **Authorize** dan masukkan nilai key saja, tanpa `Bearer` atau prefix label seperti `express-prod:`.\nKeluar dari Authorize setelah memakai komputer bersama; otorisasi disimpan saat refresh.\n`/health`, `/docs`, `/redoc`, `/openapi.json`, dan redirect `/` bersifat publik.\n\n## Input dan fallback\n- Forecast memerlukan 30 menu dengan riwayat berurutan, minimal 28 hari; untuk produksi kirim sejak 2026-05-01 sampai H-1.\n- Jika model gagal, forecast memakai baseline rata-rata 28 hari; periksa `fallback` dan `alasan_fallback`.\n- Jika Gemini tidak tersedia atau jawabannya ditolak, narasi memakai template; intent/chat memakai aturan atau konteks RAG.\n- Fallback tetap HTTP 200; periksa field sumber, bukan status HTTP saja.\n- Prediksi bukan stok aktual. Express memasok harga/ketersediaan dan memvalidasi akses mode operasional.\n\n## Operasional\nHugging Face Spaces dapat mengalami cold start; periksa `/health` dan sesuaikan timeout client.\nError terkelola memakai `error.kode` dan `error.pesan`; error internal 500 tidak dijamin berformat JSON.\nKontrak narasi datar `/api/v1/narasi` berbeda dari respons bertingkat `/api/v1/forecast/narrative`.\n    ",
     "version": "2.0.0"
   },
+  "servers": [
+    {
+      "url": "https://hafourenai-sambal-joelid-ai.hf.space",
+      "description": "Production (Hugging Face Spaces)"
+    },
+    {
+      "url": "http://localhost:7860",
+      "description": "Local Development"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
         "tags": [
           "Health"
         ],
-        "summary": "Health check",
-        "description": "Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).\n\n**Response 200 (OK):**\n- `status`: \"ok\" jika model berhasil dimuat\n- `versi_model`: Versi model ML yang aktif (misal: \"v2\")\n- `komponen`: Daftar nama file komponen model\n- `jumlah_fitur`: Jumlah fitur yang digunakan model\n- `layanan_ai`: Status layanan AI tambahan (Gemini, dll)\n\n**Response 503 (Service Unavailable):**\n- `status`: \"model_tidak_dimuat\"\n- `error`: Deskripsi error saat memuat model\n- Catatan: Layanan tetap dapat melayani `/forecast` dengan fallback baseline",
+        "summary": "Periksa status layanan AI",
+        "description": "Publik, tanpa `X-API-Key` dan tanpa body. HTTP 200 jika model dimuat; 503 jika model gagal dimuat.\nForecast tetap dapat memakai baseline saat health 503, asalkan riwayat valid.\n`layanan_ai.gemini` menunjukkan konfigurasi key, bukan keberhasilan panggilan Gemini.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -30,11 +40,18 @@
                   ],
                   "jumlah_fitur": 41,
                   "layanan_ai": {
-                    "gemini": true
+                    "gemini": true,
+                    "rag": {
+                      "ready": true,
+                      "jumlah_dokumen": 54
+                    }
                   }
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           },
           "503": {
             "description": "Model gagal dimuat (fallback tetap tersedia)",
@@ -47,7 +64,11 @@
                   "komponen": [],
                   "jumlah_fitur": 0,
                   "layanan_ai": {
-                    "gemini": false
+                    "gemini": false,
+                    "rag": {
+                      "ready": false,
+                      "jumlah_dokumen": 0
+                    }
                   }
                 }
               }
@@ -62,7 +83,7 @@
           "Forecast"
         ],
         "summary": "Prediksi stok komoditas",
-        "description": "Prediksi pemakaian dan saran stok untuk 30 komoditas pada tanggal tertentu.\n\n## 📊 Input\n- **Riwayat komoditas**: Data pemakaian dan harga historis (minimal 28 hari)\n- **Riwayat harian**: Jumlah pelanggan online (opsional)\n- **Target service level**: 0.8 (80%) atau 0.9 (90%)\n- **Harga target**: Harga komoditas pada tanggal prediksi (default: harga terakhir)\n- **Hari habis**: Jumlah hari habis dalam 14 hari terakhir per komoditas (opsional)\n\n## 🎯 Output\n- **Prediksi**: Estimasi pemakaian per komoditas\n- **Saran stok**: Rekomendasi jumlah stok dengan safety stock\n- **Sering habis**: Flag komoditas yang sering habis (jika data hari_habis_14 dikirim)\n- **Sumber**: \"model\" (prediksi ML) atau \"baseline\" (fallback)\n- **Fallback**: True jika model error, menggunakan baseline rata-rata 28 hari\n\n## 🔑 Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## ⚠️ Error yang Mungkin\n- **401 TIDAK_BERWENANG**: API key tidak valid\n- **422 REQUEST_TIDAK_VALID**: Format request salah (validasi Pydantic)\n- **422 DATA_KURANG**: Riwayat tidak lengkap (menu kurang, tanggal berlubang, < 28 hari)\n- **503 AUTH_BELUM_DIKONFIGURASI**: Server belum setup API key",
+        "description": "Kirim `cabang`, `tanggal` H, dan riwayat lengkap 30 menu sampai H-1; minimal 28 hari berurutan.\nUntuk produksi gunakan seluruh riwayat sejak 2026-05-01. Contoh memakai data ilustratif 28 hari untuk H=2026-05-29.\n`target_layanan` menerima 0.8 atau 0.9. Jika model gagal, hasil memakai baseline rata-rata 28 hari.\n`sertakan_narasi=true` meminta narasi; nilainya dapat null jika layanan narasi gagal. Wajib `X-API-Key`.",
         "operationId": "forecast_api_v1_forecast_post",
         "requestBody": {
           "content": {
@@ -176,6 +197,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           }
         },
         "security": [
@@ -190,8 +214,8 @@
         "tags": [
           "Narrative"
         ],
-        "summary": "Generate narasi AI dari hasil prediksi",
-        "description": "Generate narasi bisnis berbahasa Indonesia dari hasil prediksi stok menggunakan Gemini AI.\n\n## 📝 Fitur\n- **Statistik deterministik**: Dihitung 100% akurat di Python (bukan dari LLM)\n- **Anti-halusinasi**: Validasi ketat nama komoditas dan angka terhadap input\n- **Fallback template**: Jika Gemini tidak tersedia atau error, gunakan template deterministik\n- **Tiga gaya bahasa**: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)\n\n## 📊 Input\nKirim hasil prediksi dari endpoint `/api/v1/forecast` beserta konteks tambahan.\n\n## 🎯 Output\n- **Ringkasan**: 2-3 kalimat eksekutif untuk manajer outlet\n- **Prioritas restock**: Daftar komoditas prioritas dengan alasan\n- **Peringatan stok**: Item sering habis, baseline, atau buffer tinggi\n- **Rekomendasi operasional**: 3-5 poin aksi konkret untuk tim\n- **Statistik**: Total prediksi, jumlah sering habis, top komoditas\n\n## 🔑 Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## ⚠️ Catatan\n- Jika `GEMINI_API_KEY` tidak diset, otomatis menggunakan template fallback\n- Narasi tetap akurat karena statistik dihitung di Python, bukan dari LLM",
+        "summary": "Buat narasi hasil prediksi",
+        "description": "Kirim `tanggal` dan `hasil[]` forecast; pilih gaya ringkas, operasional, atau eksekutif.\nField ekstra ditolak: jangan kirim respons forecast utuh. Statistik dihitung di Python.\nJika Gemini tidak tersedia atau jawabannya ditolak, `narasi.sumber_narasi=template_fallback` dengan HTTP 200.\nValidasi nama/angka prioritas restock bukan jaminan seluruh teks bebas kesalahan. Wajib `X-API-Key`.",
         "operationId": "generate_narrative_api_v1_forecast_narrative_post",
         "requestBody": {
           "content": {
@@ -308,6 +332,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           }
         },
         "security": [
@@ -323,7 +350,7 @@
           "Chatbot"
         ],
         "summary": "Klasifikasi intent pesan user",
-        "description": "Klasifikasi intent dari pesan user dengan ekstraksi entitas.\n\n## Intent yang Didukung\n1. **sapaan** - Salam, pembuka, terima kasih\n2. **tanya_menu** - Tanya daftar menu, harga, rekomendasi\n3. **pemesanan** - Niat pesan/beli, menyebut jumlah item\n4. **tanya_stok_prediksi** - Tanya prediksi stok, saran restock\n5. **tanya_info_outlet** - Lokasi, jam buka, cara pesan, pembayaran\n6. **keluhan_atau_handoff** - Komplain, pesanan salah, minta admin\n7. **di_luar_cakupan** - Topik di luar Sambal Joelid\n\n## Ekstraksi Entitas\n- Komoditas yang disebutkan (fuzzy matching dengan 30 menu)\n- Jumlah pesanan (misal: \"2 ayam\", \"nasi 3\")\n- Cabang dan tanggal (jika disebutkan)\n\n## Klasifikasi Hybrid\n- Rule-based dengan fuzzy matching untuk performa cepat\n- Gemini AI untuk klasifikasi kompleks (jika tersedia)\n- Fallback deterministik jika Gemini tidak tersedia\n\n## Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.",
+        "description": "Kirim `pesan` dan opsional `riwayat_chat` untuk klasifikasi intent dan ekstraksi menu/jumlah.\nIntent meliputi sapaan, tanya_menu, pemesanan, tanya_stok_prediksi, tanya_info_outlet,\nkeluhan_atau_handoff, dan di_luar_cakupan. Aturan dipakai saat Gemini tidak tersedia.\nLayanan belum diinisialisasi menghasilkan 503. Wajib `X-API-Key`.",
         "operationId": "classify_intent_api_v1_intent_post",
         "requestBody": {
           "content": {
@@ -398,6 +425,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           }
         },
         "security": [
@@ -413,11 +443,11 @@
           "Chatbot"
         ],
         "summary": "Status RAG knowledge base",
-        "description": "Cek status RAG service dan knowledge base yang dimuat.\n\nMenampilkan informasi tentang:\n- Kesiapan RAG service\n- Jumlah dokumen yang dimuat\n- Daftar file sumber (JSON)\n- Kategori dokumen yang tersedia\n\nGunakan endpoint ini untuk memastikan knowledge base sudah dimuat dengan benar.",
+        "description": "Tanpa body; mengembalikan kesiapan, jumlah dokumen, file sumber, dan kategori RAG.\nJika layanan belum tersedia, tetap HTTP 200 dengan `ready=false` dan daftar kosong. Wajib `X-API-Key`.",
         "operationId": "rag_status_api_v1_rag_status_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Status knowledge base; ready=false jika layanan RAG belum tersedia.",
             "content": {
               "application/json": {
                 "schema": {
@@ -436,16 +466,6 @@
               }
             }
           },
-          "422": {
-            "description": "Format request tidak valid atau data riwayat kurang.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
           "503": {
             "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia.",
             "content": {
@@ -455,6 +475,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           }
         },
         "security": [
@@ -469,8 +492,8 @@
         "tags": [
           "Chatbot"
         ],
-        "summary": "Chatbot dengan RAG dan intent detection",
-        "description": "Chatbot stateless dengan RAG untuk menjawab pertanyaan tentang Sambal Joelid.\n\n## Fitur\n- **Intent detection** otomatis untuk routing percakapan\n- **RAG retrieval** dari knowledge base (menu, FAQ outlet, SOP operasional)\n- **Konteks live** dari Express (harga, stok, promo hari ini)\n- **Grounding** dari konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh\n- **Stateless** - riwayat chat dikirim oleh client\n\n## Knowledge Base\n- 30 menu dengan alias dan kategori\n- FAQ outlet (lokasi, jam buka, cara pesan, pembayaran)\n- SOP stok operasional (cara kerja model, interpretasi hasil)\n\n## Mode\n- **pelanggan**: Jawaban ramah, customer-facing\n- **operasional**: Jawaban detail untuk staf/manajer\n\n## Autentikasi\nMemerlukan header `X-API-Key` dengan API key yang valid.\n\n## Catatan\n- Jika `butuh_handoff_admin=true`, Express harus route ke CS manusia\n- Prediksi stok bukan stok aktual\n- Harga dari `konteks_katalog` prioritas tertinggi\n- Mode operasional bukan otorisasi; Express wajib memvalidasi akses staf.",
+        "summary": "Jawab pesan dengan konteks RAG",
+        "description": "Kirim `pesan`, riwayat percakapan, dan opsional katalog/harga serta hasil prediksi dari Express.\nLayanan stateless; `konteks_katalog` diprioritaskan untuk harga. Prediksi bukan stok aktual.\nTanpa Gemini, jawaban memakai aturan atau konteks RAG; layanan belum diinisialisasi menghasilkan 503.\nExpress wajib memvalidasi akses mode operasional dan menangani `butuh_handoff_admin=true`.\nKeluaran bebas Gemini belum memiliki validator fakta menyeluruh. Wajib `X-API-Key`.",
         "operationId": "chat_api_v1_chat_post",
         "requestBody": {
           "content": {
@@ -549,6 +572,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           }
         },
         "security": [
@@ -563,7 +589,8 @@
         "tags": [
           "Narrative"
         ],
-        "summary": "Narasi",
+        "summary": "Buat narasi stok datar",
+        "description": "Kirim cabang, tanggal, dan hasil[] (1–100 item); respons forecast utuh boleh diteruskan karena field ekstra diabaikan. Menghasilkan ringkasan dan rekomendasi dalam respons datar, bukan objek narasi bertingkat. Jika Gemini gagal atau jawabannya ditolak, sumber=template dan model=null; tetap HTTP 200. Wajib X-API-Key.",
         "operationId": "narasi_api_v1_narasi_post",
         "requestBody": {
           "content": {
@@ -577,11 +604,21 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Narasi stok datar dari Gemini atau template.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NarasiResponse"
+                },
+                "example": {
+                  "ringkasan": "Saran stok Cervino: ayam 25 porsi dan nasi 48 porsi.",
+                  "rekomendasi": [
+                    "Siapkan ayam 25 porsi dan nasi 48 porsi."
+                  ],
+                  "cabang": "Cervino",
+                  "tanggal": "2026-11-01",
+                  "sumber": "gemini",
+                  "model": "gemini-3.5-flash-lite"
                 }
               }
             }
@@ -615,6 +652,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error internal tak tertangani; body tidak dijamin berformat JSON."
           }
         },
         "security": [
@@ -643,7 +683,7 @@
               "operasional"
             ],
             "title": "Mode",
-            "description": "Mode chatbot: pelanggan (customer-facing) atau operasional (untuk staf)",
+            "description": "Pelanggan atau operasional; bukan otorisasi. Express wajib memvalidasi akses staf.",
             "default": "pelanggan"
           },
           "cabang": {
@@ -689,7 +729,7 @@
               }
             ],
             "title": "Konteks Stok",
-            "description": "Hasil prediksi stok dari endpoint forecast (jika user tanya stok)"
+            "description": "Array hasil forecast; prediksi pemakaian dan saran stok, bukan stok aktual."
           },
           "konteks_tambahan": {
             "anyOf": [
@@ -732,6 +772,11 @@
               "harga": 5000,
               "komoditas": "nasi",
               "tersedia": true
+            },
+            {
+              "harga": 30000,
+              "komoditas": "cumi",
+              "tersedia": false
             }
           ],
           "mode": "pelanggan",
@@ -990,12 +1035,14 @@
         "properties": {
           "cabang": {
             "type": "string",
-            "title": "Cabang"
+            "title": "Cabang",
+            "description": "Cabang yang didukung: Cervino."
           },
           "tanggal": {
             "type": "string",
             "format": "date",
-            "title": "Tanggal"
+            "title": "Tanggal",
+            "description": "Tanggal prediksi H; riwayat berakhir pada H-1."
           },
           "riwayat_komoditas": {
             "items": {
@@ -1003,7 +1050,8 @@
             },
             "type": "array",
             "minItems": 1,
-            "title": "Riwayat Komoditas"
+            "title": "Riwayat Komoditas",
+            "description": "30 menu per tanggal tanpa celah, minimal 28 hari. Produksi: kirim sejak 2026-05-01 sampai H-1."
           },
           "riwayat_harian": {
             "items": {
@@ -1052,7 +1100,7 @@
           "sertakan_narasi": {
             "type": "boolean",
             "title": "Sertakan Narasi",
-            "description": "Jika True, generate narasi AI dari hasil prediksi menggunakan Gemini",
+            "description": "Minta narasi stok; memakai template jika Gemini gagal, atau null jika layanan narasi gagal.",
             "default": false
           },
           "gaya_bahasa": {
@@ -1063,7 +1111,7 @@
               "eksekutif"
             ],
             "title": "Gaya Bahasa",
-            "description": "Gaya penulisan narasi: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)",
+            "description": "Gaya narasi: ringkas, langkah operasional, atau ringkasan eksekutif.",
             "default": "operasional"
           },
           "catatan_tambahan": {
@@ -1087,7 +1135,5060 @@
           "tanggal",
           "riwayat_komoditas"
         ],
-        "title": "ForecastRequest"
+        "title": "ForecastRequest",
+        "example": {
+          "cabang": "Cervino",
+          "hari_habis_14": {
+            "ayam": 3,
+            "nasi": 1
+          },
+          "riwayat_harian": [],
+          "riwayat_komoditas": [
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-01"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-02"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-03"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-04"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-05"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-06"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-07"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-08"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-09"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-10"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-11"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-12"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-13"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-14"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-15"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-16"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-17"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-18"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-19"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-20"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-21"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-22"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-23"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-24"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-25"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 21,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 41,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 6,
+              "tanggal": "2026-05-26"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 22,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 42,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 7,
+              "tanggal": "2026-05-27"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "aqua",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ati",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 25000,
+              "komoditas": "ayam",
+              "pemakaian": 20,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "badak",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "bandeng",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "belah",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "ceker",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "cumi",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jambal",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jengkol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "jukut",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kangkung",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kol",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "kulit",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "lele",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "n_jeruk",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nasi",
+              "pemakaian": 40,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "nila",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "peda",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "pete",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "sepat",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tahu",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "telor",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "tempe",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "terong",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_manis",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "the_tawar",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "toge",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            },
+            {
+              "harga": 5000,
+              "komoditas": "usus",
+              "pemakaian": 5,
+              "tanggal": "2026-05-28"
+            }
+          ],
+          "sertakan_narasi": false,
+          "tanggal": "2026-05-29",
+          "target_layanan": 0.8
+        }
       },
       "ForecastResponse": {
         "properties": {
@@ -1233,7 +6334,7 @@
         "title": "IntentRequest",
         "description": "Request untuk klasifikasi intent.",
         "example": {
-          "pesan": "Mau pesan 2 ayam dan 1 es teh manis",
+          "pesan": "Mau pesan 2 ayam dan 1 nasi di Cervino",
           "riwayat_chat": []
         }
       },
@@ -1415,7 +6516,26 @@
           "tanggal",
           "hasil"
         ],
-        "title": "NarasiRequest"
+        "title": "NarasiRequest",
+        "example": {
+          "cabang": "Cervino",
+          "hasil": [
+            {
+              "komoditas": "ayam",
+              "prediksi": 20,
+              "saran_stok": 25,
+              "sering_habis": true,
+              "sumber": "model"
+            },
+            {
+              "komoditas": "nasi",
+              "prediksi": 42.5,
+              "saran_stok": 48,
+              "sumber": "model"
+            }
+          ],
+          "tanggal": "2026-11-01"
+        }
       },
       "NarasiResponse": {
         "properties": {
@@ -1523,7 +6643,7 @@
               }
             ],
             "title": "Model Ai",
-            "description": "Nama model AI yang digunakan"
+            "description": "Model Gemini, misalnya gemini-3.5-flash-lite; null pada fallback."
           },
           "catatan_fallback": {
             "anyOf": [
@@ -1623,7 +6743,7 @@
         "description": "Request untuk generate narasi dari hasil prediksi.",
         "example": {
           "cabang": "Cervino",
-          "catatan_tambahan": "Hari gajian, perkiraan ramai",
+          "catatan_tambahan": "Cervino menerima pesanan katering 50 porsi ayam untuk makan siang.",
           "fallback": false,
           "gaya_bahasa": "operasional",
           "hasil": [
@@ -1871,12 +6991,14 @@
           "pemakaian": {
             "type": "number",
             "minimum": 0.0,
-            "title": "Pemakaian"
+            "title": "Pemakaian",
+            "description": "Pemakaian harian dalam satuan komoditas; bukan stok tersisa."
           },
           "harga": {
             "type": "number",
             "minimum": 0.0,
-            "title": "Harga"
+            "title": "Harga",
+            "description": "Harga per satuan komoditas dalam rupiah."
           },
           "is_synthetic": {
             "type": "integer",
@@ -1914,19 +7036,19 @@
   "tags": [
     {
       "name": "Health",
-      "description": "Health check dan status sistem"
+      "description": "Status model dan layanan AI tanpa autentikasi."
     },
     {
       "name": "Forecast",
-      "description": "Prediksi stok ML dengan ensemble model"
+      "description": "Prediksi pemakaian dan saran stok untuk 30 menu cabang Cervino."
     },
     {
       "name": "Narrative",
-      "description": "Narasi bisnis dari Gemini dengan anti-halusinasi (Fase 2)"
+      "description": "Narasi hasil forecast dengan kontrak datar atau bertingkat dan fallback template."
     },
     {
       "name": "Chatbot",
-      "description": "Intent detection, RAG, dan chatbot stateless (Fase 3)"
+      "description": "Klasifikasi intent, percakapan stateless, dan status knowledge base RAG."
     }
   ]
 }

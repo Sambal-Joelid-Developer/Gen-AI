@@ -20,6 +20,15 @@ class NarasiRequest(BaseModel):        # field lain diabaikan: respons /forecast
     tanggal: date
     hasil: list[HasilKomoditas] = Field(min_length=1, max_length=100)
 
+    model_config = {"json_schema_extra": {"example": {
+        "cabang": "Cervino",
+        "tanggal": "2026-11-01",
+        "hasil": [
+            {"komoditas": "ayam", "prediksi": 20, "saran_stok": 25, "sering_habis": True, "sumber": "model"},
+            {"komoditas": "nasi", "prediksi": 42.5, "saran_stok": 48, "sumber": "model"},
+        ],
+    }}}
+
 
 class Narasi(BaseModel):
     ringkasan: str = Field(min_length=1, max_length=800)
@@ -84,10 +93,22 @@ def _gemini(f: dict, key: str, model: str) -> Narasi:
 @router.post(
     "/api/v1/narasi",
     response_model=NarasiResponse,
+    summary="Buat narasi stok datar",
+    description=(
+        "Kirim cabang, tanggal, dan hasil[] (1–100 item); respons forecast utuh boleh diteruskan karena field ekstra diabaikan. "
+        "Menghasilkan ringkasan dan rekomendasi dalam respons datar, bukan objek narasi bertingkat. "
+        "Jika Gemini gagal atau jawabannya ditolak, sumber=template dan model=null; tetap HTTP 200. Wajib X-API-Key."
+    ),
     responses={
+        200: {"description": "Narasi stok datar dari Gemini atau template.", "content": {"application/json": {"example": {
+            "ringkasan": "Saran stok Cervino: ayam 25 porsi dan nasi 48 porsi.",
+            "rekomendasi": ["Siapkan ayam 25 porsi dan nasi 48 porsi."],
+            "cabang": "Cervino", "tanggal": "2026-11-01", "sumber": "gemini", "model": "gemini-3.5-flash-lite",
+        }}}},
         401: {"model": ErrorResponse, "description": "API key tidak valid atau tidak dikirim."},
         422: {"model": ErrorResponse, "description": "Format request tidak valid."},
         503: {"model": ErrorResponse, "description": "Autentikasi belum dikonfigurasi."},
+        500: {"description": "Error internal tak tertangani; body tidak dijamin berformat JSON."},
     },
 )
 def narasi(req: NarasiRequest):

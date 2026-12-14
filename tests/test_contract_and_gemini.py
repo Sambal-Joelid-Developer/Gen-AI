@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from google.genai import types
 
 from app import main as M
-from app.schemas import ChatRequest, IntentRequest, NarrativeRequest
+from app.schemas import ChatRequest, ForecastRequest, IntentRequest, NarrativeRequest
+from app.narasi import NarasiRequest
 from app.services.gemini_client import GeminiService, GeminiServiceError
 
 
@@ -32,14 +33,22 @@ def test_openapi_contract(client):
     schema = client.get("/openapi.json").json()
     assert set(PROTECTED) | {"/health"} <= set(schema["paths"])
     assert {t["name"] for t in schema["tags"]} == {"Health", "Forecast", "Narrative", "Chatbot"}
+    assert schema["servers"] == [
+        {"url": "https://hafourenai-sambal-joelid-ai.hf.space", "description": "Production (Hugging Face Spaces)"},
+        {"url": "http://localhost:7860", "description": "Local Development"},
+    ]
     assert schema["components"]["securitySchemes"] == {
         "APIKeyHeader": {"type": "apiKey", "in": "header", "name": "X-API-Key"}
     }
     for path, method in PROTECTED.items():
         operation = schema["paths"][path][method]
         assert operation["security"] == [{"APIKeyHeader": []}]
-        for status in ("401", "422", "503"):
+        assert 3 <= len(operation["summary"].split()) <= 6
+        assert "X-API-Key" in operation["description"]
+        assert "500" in operation["responses"]
+        for status in (("401", "422", "503") if method == "post" else ("401", "503")):
             assert operation["responses"][status]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
+    assert "422" not in schema["paths"]["/api/v1/rag/status"]["get"]["responses"]
     assert not schema["paths"]["/health"]["get"].get("security")
 
 
@@ -56,6 +65,7 @@ def test_swagger_configuration(client):
 
 
 @pytest.mark.parametrize("model,path", [
+    (ForecastRequest, "/api/v1/forecast"), (NarasiRequest, "/api/v1/narasi"),
     (NarrativeRequest, "/api/v1/forecast/narrative"),
     (IntentRequest, "/api/v1/intent"), (ChatRequest, "/api/v1/chat"),
 ])

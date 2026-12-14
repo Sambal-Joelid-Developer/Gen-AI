@@ -1,5 +1,5 @@
 from __future__ import annotations
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,8 +19,8 @@ class ErrorResponse(BaseModel):
 class RiwayatKomoditas(BaseModel):
     tanggal: date
     komoditas: str
-    pemakaian: float = Field(ge=0)
-    harga: float = Field(ge=0)
+    pemakaian: float = Field(ge=0, description="Pemakaian harian dalam satuan komoditas; bukan stok tersisa.")
+    harga: float = Field(ge=0, description="Harga per satuan komoditas dalam rupiah.")
     is_synthetic: int = Field(0, ge=0, le=1)
     is_spike: int = Field(0, ge=0, le=1)
 
@@ -31,10 +31,37 @@ class RiwayatHarian(BaseModel):
 
 
 class ForecastRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    cabang: str
-    tanggal: date                                               # hari yang diprediksi (H); riwayat sampai H-1
-    riwayat_komoditas: list[RiwayatKomoditas] = Field(min_length=1)   # 30 komoditas, tanggal berurutan sejak 2026-05-01
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "cabang": "Cervino",
+                "tanggal": "2026-05-29",
+                "target_layanan": 0.8,
+                "sertakan_narasi": False,
+                "hari_habis_14": {"ayam": 3, "nasi": 1},
+                # Data ilustratif lengkap, bukan catatan penjualan produksi.
+                "riwayat_komoditas": [
+                    {
+                        "tanggal": (date(2026, 5, 1) + timedelta(days=day)).isoformat(),
+                        "komoditas": item,
+                        "pemakaian": (40 if item == "nasi" else 20 if item == "ayam" else 5) + day % 3,
+                        "harga": 25000 if item == "ayam" else 5000,
+                    }
+                    for day in range(28)
+                    for item in (
+                        "aqua", "ati", "ayam", "badak", "bandeng", "belah", "ceker", "cumi", "jambal", "jengkol",
+                        "jeruk", "jukut", "kangkung", "kol", "kulit", "lele", "n_jeruk", "nasi", "nila", "peda",
+                        "pete", "sepat", "tahu", "telor", "tempe", "terong", "the_manis", "the_tawar", "toge", "usus",
+                    )
+                ],
+                "riwayat_harian": [],
+            }
+        },
+    )
+    cabang: str = Field(description="Cabang yang didukung: Cervino.")
+    tanggal: date = Field(description="Tanggal prediksi H; riwayat berakhir pada H-1.")
+    riwayat_komoditas: list[RiwayatKomoditas] = Field(min_length=1, description="30 menu per tanggal tanpa celah, minimal 28 hari. Produksi: kirim sejak 2026-05-01 sampai H-1.")
     riwayat_harian: list[RiwayatHarian] = Field(default_factory=list)
     harga: Optional[dict[str, float]] = None                    # harga komoditas pada H; default = harga terakhir
     target_layanan: Literal[0.8, 0.9] = 0.8
@@ -42,11 +69,11 @@ class ForecastRequest(BaseModel):
     # Narasi (Fase 2 - backward compatible)
     sertakan_narasi: bool = Field(
         default=False,
-        description="Jika True, generate narasi AI dari hasil prediksi menggunakan Gemini"
+        description="Minta narasi stok; memakai template jika Gemini gagal, atau null jika layanan narasi gagal."
     )
     gaya_bahasa: Literal["ringkas", "operasional", "eksekutif"] = Field(
         default="operasional",
-        description="Gaya penulisan narasi: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)"
+        description="Gaya narasi: ringkas, langkah operasional, atau ringkasan eksekutif."
     )
     catatan_tambahan: Optional[str] = Field(
         default=None,
@@ -93,7 +120,7 @@ class NarasiStok(BaseModel):
     )
     rekomendasi_operasional: list[str] = Field(description="3-5 poin aksi konkret untuk belanja/persiapan")
     sumber_narasi: Literal["gemini", "template_fallback"] = Field(description="Sumber narasi")
-    model_ai: Optional[str] = Field(default=None, description="Nama model AI yang digunakan")
+    model_ai: Optional[str] = Field(default=None, description="Model Gemini, misalnya gemini-3.5-flash-lite; null pada fallback.")
     catatan_fallback: Optional[str] = Field(default=None, description="Alasan fallback jika bukan dari Gemini")
 
 
@@ -108,7 +135,7 @@ class NarrativeRequest(BaseModel):
                 "target_layanan": 0.8,
                 "fallback": False,
                 "gaya_bahasa": "operasional",
-                "catatan_tambahan": "Hari gajian, perkiraan ramai",
+                "catatan_tambahan": "Cervino menerima pesanan katering 50 porsi ayam untuk makan siang.",
                 "hasil": [
                     {
                         "komoditas": "nasi",
@@ -196,7 +223,7 @@ class EntitasTerdeteksi(BaseModel):
 class IntentRequest(BaseModel):
     """Request untuk klasifikasi intent."""
     model_config = ConfigDict(extra="forbid", json_schema_extra={
-        "example": {"pesan": "Mau pesan 2 ayam dan 1 es teh manis", "riwayat_chat": []}
+        "example": {"pesan": "Mau pesan 2 ayam dan 1 nasi di Cervino", "riwayat_chat": []}
     })
     pesan: str = Field(min_length=1, max_length=1500, description="Pesan user yang akan diklasifikasi")
     riwayat_chat: list[PesanChat] = Field(default_factory=list, description="Riwayat chat untuk konteks")
@@ -246,7 +273,8 @@ class ChatRequest(BaseModel):
                 ],
                 "konteks_katalog": [
                     {"komoditas": "ayam", "harga": 25000, "tersedia": True},
-                    {"komoditas": "nasi", "harga": 5000, "tersedia": True}
+                    {"komoditas": "nasi", "harga": 5000, "tersedia": True},
+                    {"komoditas": "cumi", "harga": 30000, "tersedia": False}
                 ],
                 "top_k": 4
             }
@@ -255,7 +283,7 @@ class ChatRequest(BaseModel):
     pesan: str = Field(min_length=1, max_length=1500, description="Pesan user")
     mode: Literal["pelanggan", "operasional"] = Field(
         default="pelanggan",
-        description="Mode chatbot: pelanggan (customer-facing) atau operasional (untuk staf)"
+        description="Pelanggan atau operasional; bukan otorisasi. Express wajib memvalidasi akses staf."
     )
     cabang: str = Field(default="Cervino", description="Nama cabang")
     riwayat_chat: list[PesanChat] = Field(
@@ -269,7 +297,7 @@ class ChatRequest(BaseModel):
     )
     konteks_stok: Optional[list[HasilKomoditas]] = Field(
         default=None,
-        description="Hasil prediksi stok dari endpoint forecast (jika user tanya stok)"
+        description="Array hasil forecast; prediksi pemakaian dan saran stok, bukan stok aktual."
     )
     konteks_tambahan: Optional[str] = Field(
         default=None,

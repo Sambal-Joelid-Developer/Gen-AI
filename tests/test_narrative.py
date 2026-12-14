@@ -265,10 +265,12 @@ def test_generate_narasi_gemini_error_fallback(narrative_service_with_mock_gemin
 # =============================================================================
 
 @pytest.fixture
-def client():
-    """Test client dengan bypass auth."""
-    os.environ["ALLOW_NO_AUTH"] = "1"
-    os.environ.pop("GEMINI_API_KEY", None)
+def client(monkeypatch):
+    """Client offline; isolasi key lokal sebelum main memuat .env."""
+    monkeypatch.setenv("ALLOW_NO_AUTH", "1")
+    monkeypatch.setenv("API_KEY", "")
+    monkeypatch.setenv("API_KEYS", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     
     from app import main as M
     

@@ -50,6 +50,7 @@ ERROR_RESPONSES = {
     401: {"model": ErrorResponse, "description": "API key tidak valid atau tidak dikirim."},
     422: {"model": ErrorResponse, "description": "Format request tidak valid atau data riwayat kurang."},
     503: {"model": ErrorResponse, "description": "Autentikasi belum dikonfigurasi atau layanan belum tersedia."},
+    500: {"description": "Error internal tak tertangani; body tidak dijamin berformat JSON."},
 }
 
 
@@ -89,68 +90,30 @@ app = FastAPI(
     title="Sambal Joelid AI Service",
     version="2.0.0",
     description="""
-# Layanan AI Terintegrasi untuk Sambal Joelid
+Prediksi pemakaian dan saran stok cabang Cervino, narasi stok, serta intent dan chatbot RAG untuk backend Express.
 
-Layanan ini menyediakan tiga komponen AI untuk mendukung operasional Sambal Joelid:
+## Autentikasi
+Endpoint `/api/v1/*` memerlukan header `X-API-Key`.
+Klik **Authorize** dan masukkan nilai key saja, tanpa `Bearer` atau prefix label seperti `express-prod:`.
+Keluar dari Authorize setelah memakai komputer bersama; otorisasi disimpan saat refresh.
+`/health`, `/docs`, `/redoc`, `/openapi.json`, dan redirect `/` bersifat publik.
 
-## 🎯 Fitur Utama
+## Input dan fallback
+- Forecast memerlukan 30 menu dengan riwayat berurutan, minimal 28 hari; untuk produksi kirim sejak 2026-05-01 sampai H-1.
+- Jika model gagal, forecast memakai baseline rata-rata 28 hari; periksa `fallback` dan `alasan_fallback`.
+- Jika Gemini tidak tersedia atau jawabannya ditolak, narasi memakai template; intent/chat memakai aturan atau konteks RAG.
+- Fallback tetap HTTP 200; periksa field sumber, bukan status HTTP saja.
+- Prediksi bukan stok aktual. Express memasok harga/ketersediaan dan memvalidasi akses mode operasional.
 
-### 1. Prediksi Stok ML (Tersedia)
-- Prediksi pemakaian komoditas per cabang menggunakan ensemble model (LightGBM + RF + ET)
-- Rekomendasi stok pengaman dengan target service level 80% atau 90%
-- Deteksi komoditas yang sering habis stok
-- Fallback otomatis ke baseline jika model gagal
-
-### 2. Narasi Bisnis Gemini (Tersedia - Fase 2)
-- Generate narasi bisnis dari hasil prediksi dengan Gemini AI
-- Statistik deterministik dan prioritas restock otomatis
-- Anti-halusinasi: validasi ketat nama komoditas dan angka
-- Fallback template jika Gemini tidak tersedia atau error
-- Tiga gaya bahasa: ringkas, operasional, eksekutif
-
-### 3. Intent & RAG Chatbot (Tersedia - Fase 3)
-- Deteksi intent (sapaan, tanya menu, pemesanan, stok, outlet, komplain)
-- RAG lightweight dengan TF-IDF hybrid (word + char n-grams)
-- Knowledge base: 30 menu, FAQ outlet, SOP operasional
-- Stateless chatbot dengan konteks live dari Express
-- Jawaban berbasis konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh
-- Fallback deterministik tanpa Gemini
-
-## 🔐 Autentikasi
-
-Endpoint `/api/v1/*` memerlukan API key; `/`, `/health`, `/docs`, `/redoc`, dan `/openapi.json` bersifat publik:
-
-```
-X-API-Key: your-api-key-here
-```
-
-Gunakan tombol **Authorize** 🔓 di bawah ini untuk memasukkan API key Anda.
-
-## 📋 Format Error Standar
-
-Semua error dikembalikan dalam format JSON:
-```json
-{
-  "error": {
-    "kode": "KODE_ERROR",
-    "pesan": "Deskripsi error",
-    "field_tambahan": "jika ada"
-  }
-}
-```
-
-Kode error yang mungkin:
-- `TIDAK_BERWENANG` (401): API key tidak valid
-- `REQUEST_TIDAK_VALID` (422): Format request salah
-- `DATA_KURANG` (422): Data riwayat tidak lengkap
-- `AUTH_BELUM_DIKONFIGURASI` (503): Server belum setup API key
-
-## 📚 Dokumentasi
-- Swagger UI: `/docs` (halaman ini)
-- ReDoc: `/redoc`
-- OpenAPI Schema: `/openapi.json`
-- Status layanan: `/health`
+## Operasional
+Hugging Face Spaces dapat mengalami cold start; periksa `/health` dan sesuaikan timeout client.
+Error terkelola memakai `error.kode` dan `error.pesan`; error internal 500 tidak dijamin berformat JSON.
+Kontrak narasi datar `/api/v1/narasi` berbeda dari respons bertingkat `/api/v1/forecast/narrative`.
     """,
+    servers=[
+        {"url": "https://hafourenai-sambal-joelid-ai.hf.space", "description": "Production (Hugging Face Spaces)"},
+        {"url": "http://localhost:7860", "description": "Local Development"},
+    ],
     lifespan=lifespan,
     swagger_ui_parameters={
         "persistAuthorization": True,
@@ -159,10 +122,10 @@ Kode error yang mungkin:
         "defaultModelsExpandDepth": 1,
     },
     openapi_tags=[
-        {"name": "Health", "description": "Health check dan status sistem"},
-        {"name": "Forecast", "description": "Prediksi stok ML dengan ensemble model"},
-        {"name": "Narrative", "description": "Narasi bisnis dari Gemini dengan anti-halusinasi (Fase 2)"},
-        {"name": "Chatbot", "description": "Intent detection, RAG, dan chatbot stateless (Fase 3)"},
+        {"name": "Health", "description": "Status model dan layanan AI tanpa autentikasi."},
+        {"name": "Forecast", "description": "Prediksi pemakaian dan saran stok untuk 30 menu cabang Cervino."},
+        {"name": "Narrative", "description": "Narasi hasil forecast dengan kontrak datar atau bertingkat dan fallback template."},
+        {"name": "Chatbot", "description": "Klasifikasi intent, percakapan stateless, dan status knowledge base RAG."},
     ]
 )
 
@@ -221,23 +184,14 @@ def root():
 @app.get(
     "/health",
     tags=["Health"],
-    summary="Health check",
+    summary="Periksa status layanan AI",
     description="""
-Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).
-
-**Response 200 (OK):**
-- `status`: "ok" jika model berhasil dimuat
-- `versi_model`: Versi model ML yang aktif (misal: "v2")
-- `komponen`: Daftar nama file komponen model
-- `jumlah_fitur`: Jumlah fitur yang digunakan model
-- `layanan_ai`: Status layanan AI tambahan (Gemini, dll)
-
-**Response 503 (Service Unavailable):**
-- `status`: "model_tidak_dimuat"
-- `error`: Deskripsi error saat memuat model
-- Catatan: Layanan tetap dapat melayani `/forecast` dengan fallback baseline
+Publik, tanpa `X-API-Key` dan tanpa body. HTTP 200 jika model dimuat; 503 jika model gagal dimuat.
+Forecast tetap dapat memakai baseline saat health 503, asalkan riwayat valid.
+`layanan_ai.gemini` menunjukkan konfigurasi key, bukan keberhasilan panggilan Gemini.
     """,
     responses={
+        500: {"description": "Error internal tak tertangani; body tidak dijamin berformat JSON."},
         200: {
             "description": "Layanan sehat, model dimuat",
             "content": {
@@ -247,7 +201,7 @@ Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).
                         "versi_model": "v2",
                         "komponen": ["forecast_model_v2_1_lgb.joblib", "forecast_model_v2_2_rf.joblib", "forecast_model_v2_3_et.joblib"],
                         "jumlah_fitur": 41,
-                        "layanan_ai": {"gemini": True}
+                        "layanan_ai": {"gemini": True, "rag": {"ready": True, "jumlah_dokumen": 54}}
                     }
                 }
             }
@@ -262,7 +216,7 @@ Endpoint publik untuk memeriksa status layanan (tidak memerlukan API key).
                         "versi_model": "",
                         "komponen": [],
                         "jumlah_fitur": 0,
-                        "layanan_ai": {"gemini": False}
+                        "layanan_ai": {"gemini": False, "rag": {"ready": False, "jumlah_dokumen": 0}}
                     }
                 }
             }
@@ -324,30 +278,10 @@ def _frames(req: ForecastRequest):
     tags=["Forecast"],
     summary="Prediksi stok komoditas",
     description="""
-Prediksi pemakaian dan saran stok untuk 30 komoditas pada tanggal tertentu.
-
-## 📊 Input
-- **Riwayat komoditas**: Data pemakaian dan harga historis (minimal 28 hari)
-- **Riwayat harian**: Jumlah pelanggan online (opsional)
-- **Target service level**: 0.8 (80%) atau 0.9 (90%)
-- **Harga target**: Harga komoditas pada tanggal prediksi (default: harga terakhir)
-- **Hari habis**: Jumlah hari habis dalam 14 hari terakhir per komoditas (opsional)
-
-## 🎯 Output
-- **Prediksi**: Estimasi pemakaian per komoditas
-- **Saran stok**: Rekomendasi jumlah stok dengan safety stock
-- **Sering habis**: Flag komoditas yang sering habis (jika data hari_habis_14 dikirim)
-- **Sumber**: "model" (prediksi ML) atau "baseline" (fallback)
-- **Fallback**: True jika model error, menggunakan baseline rata-rata 28 hari
-
-## 🔑 Autentikasi
-Memerlukan header `X-API-Key` dengan API key yang valid.
-
-## ⚠️ Error yang Mungkin
-- **401 TIDAK_BERWENANG**: API key tidak valid
-- **422 REQUEST_TIDAK_VALID**: Format request salah (validasi Pydantic)
-- **422 DATA_KURANG**: Riwayat tidak lengkap (menu kurang, tanggal berlubang, < 28 hari)
-- **503 AUTH_BELUM_DIKONFIGURASI**: Server belum setup API key
+Kirim `cabang`, `tanggal` H, dan riwayat lengkap 30 menu sampai H-1; minimal 28 hari berurutan.
+Untuk produksi gunakan seluruh riwayat sejak 2026-05-01. Contoh memakai data ilustratif 28 hari untuk H=2026-05-29.
+`target_layanan` menerima 0.8 atau 0.9. Jika model gagal, hasil memakai baseline rata-rata 28 hari.
+`sertakan_narasi=true` meminta narasi; nilainya dapat null jika layanan narasi gagal. Wajib `X-API-Key`.
     """,
     responses={
         **ERROR_RESPONSES,
@@ -523,32 +457,12 @@ def _baseline_tanpa_model(Fx, target):
     response_model=NarrativeResponse,
     dependencies=[Depends(verify_api_key)],
     tags=["Narrative"],
-    summary="Generate narasi AI dari hasil prediksi",
+    summary="Buat narasi hasil prediksi",
     description="""
-Generate narasi bisnis berbahasa Indonesia dari hasil prediksi stok menggunakan Gemini AI.
-
-## 📝 Fitur
-- **Statistik deterministik**: Dihitung 100% akurat di Python (bukan dari LLM)
-- **Anti-halusinasi**: Validasi ketat nama komoditas dan angka terhadap input
-- **Fallback template**: Jika Gemini tidak tersedia atau error, gunakan template deterministik
-- **Tiga gaya bahasa**: ringkas (singkat padat), operasional (detail aksi), eksekutif (high-level)
-
-## 📊 Input
-Kirim hasil prediksi dari endpoint `/api/v1/forecast` beserta konteks tambahan.
-
-## 🎯 Output
-- **Ringkasan**: 2-3 kalimat eksekutif untuk manajer outlet
-- **Prioritas restock**: Daftar komoditas prioritas dengan alasan
-- **Peringatan stok**: Item sering habis, baseline, atau buffer tinggi
-- **Rekomendasi operasional**: 3-5 poin aksi konkret untuk tim
-- **Statistik**: Total prediksi, jumlah sering habis, top komoditas
-
-## 🔑 Autentikasi
-Memerlukan header `X-API-Key` dengan API key yang valid.
-
-## ⚠️ Catatan
-- Jika `GEMINI_API_KEY` tidak diset, otomatis menggunakan template fallback
-- Narasi tetap akurat karena statistik dihitung di Python, bukan dari LLM
+Kirim `tanggal` dan `hasil[]` forecast; pilih gaya ringkas, operasional, atau eksekutif.
+Field ekstra ditolak: jangan kirim respons forecast utuh. Statistik dihitung di Python.
+Jika Gemini tidak tersedia atau jawabannya ditolak, `narasi.sumber_narasi=template_fallback` dengan HTTP 200.
+Validasi nama/angka prioritas restock bukan jaminan seluruh teks bebas kesalahan. Wajib `X-API-Key`.
     """,
     responses={
         **ERROR_RESPONSES,
@@ -679,29 +593,10 @@ def generate_narrative(req: NarrativeRequest):
     tags=["Chatbot"],
     summary="Klasifikasi intent pesan user",
     description="""
-Klasifikasi intent dari pesan user dengan ekstraksi entitas.
-
-## Intent yang Didukung
-1. **sapaan** - Salam, pembuka, terima kasih
-2. **tanya_menu** - Tanya daftar menu, harga, rekomendasi
-3. **pemesanan** - Niat pesan/beli, menyebut jumlah item
-4. **tanya_stok_prediksi** - Tanya prediksi stok, saran restock
-5. **tanya_info_outlet** - Lokasi, jam buka, cara pesan, pembayaran
-6. **keluhan_atau_handoff** - Komplain, pesanan salah, minta admin
-7. **di_luar_cakupan** - Topik di luar Sambal Joelid
-
-## Ekstraksi Entitas
-- Komoditas yang disebutkan (fuzzy matching dengan 30 menu)
-- Jumlah pesanan (misal: "2 ayam", "nasi 3")
-- Cabang dan tanggal (jika disebutkan)
-
-## Klasifikasi Hybrid
-- Rule-based dengan fuzzy matching untuk performa cepat
-- Gemini AI untuk klasifikasi kompleks (jika tersedia)
-- Fallback deterministik jika Gemini tidak tersedia
-
-## Autentikasi
-Memerlukan header `X-API-Key` dengan API key yang valid.
+Kirim `pesan` dan opsional `riwayat_chat` untuk klasifikasi intent dan ekstraksi menu/jumlah.
+Intent meliputi sapaan, tanya_menu, pemesanan, tanya_stok_prediksi, tanya_info_outlet,
+keluhan_atau_handoff, dan di_luar_cakupan. Aturan dipakai saat Gemini tidak tersedia.
+Layanan belum diinisialisasi menghasilkan 503. Wajib `X-API-Key`.
     """,
     responses={
         **ERROR_RESPONSES,
@@ -755,17 +650,15 @@ def classify_intent(req: IntentRequest):
     dependencies=[Depends(verify_api_key)],
     tags=["Chatbot"],
     summary="Status RAG knowledge base",
-    responses=ERROR_RESPONSES,
+    responses={
+        200: {"description": "Status knowledge base; ready=false jika layanan RAG belum tersedia."},
+        401: ERROR_RESPONSES[401],
+        503: ERROR_RESPONSES[503],
+        500: {"description": "Error internal tak tertangani; body tidak dijamin berformat JSON."},
+    },
     description="""
-Cek status RAG service dan knowledge base yang dimuat.
-
-Menampilkan informasi tentang:
-- Kesiapan RAG service
-- Jumlah dokumen yang dimuat
-- Daftar file sumber (JSON)
-- Kategori dokumen yang tersedia
-
-Gunakan endpoint ini untuk memastikan knowledge base sudah dimuat dengan benar.
+Tanpa body; mengembalikan kesiapan, jumlah dokumen, file sumber, dan kategori RAG.
+Jika layanan belum tersedia, tetap HTTP 200 dengan `ready=false` dan daftar kosong. Wajib `X-API-Key`.
     """
 )
 def rag_status():
@@ -789,34 +682,13 @@ def rag_status():
     response_model=ChatResponse,
     dependencies=[Depends(verify_api_key)],
     tags=["Chatbot"],
-    summary="Chatbot dengan RAG dan intent detection",
+    summary="Jawab pesan dengan konteks RAG",
     description="""
-Chatbot stateless dengan RAG untuk menjawab pertanyaan tentang Sambal Joelid.
-
-## Fitur
-- **Intent detection** otomatis untuk routing percakapan
-- **RAG retrieval** dari knowledge base (menu, FAQ outlet, SOP operasional)
-- **Konteks live** dari Express (harga, stok, promo hari ini)
-- **Grounding** dari konteks RAG; keluaran bebas Gemini belum memiliki validator fakta menyeluruh
-- **Stateless** - riwayat chat dikirim oleh client
-
-## Knowledge Base
-- 30 menu dengan alias dan kategori
-- FAQ outlet (lokasi, jam buka, cara pesan, pembayaran)
-- SOP stok operasional (cara kerja model, interpretasi hasil)
-
-## Mode
-- **pelanggan**: Jawaban ramah, customer-facing
-- **operasional**: Jawaban detail untuk staf/manajer
-
-## Autentikasi
-Memerlukan header `X-API-Key` dengan API key yang valid.
-
-## Catatan
-- Jika `butuh_handoff_admin=true`, Express harus route ke CS manusia
-- Prediksi stok bukan stok aktual
-- Harga dari `konteks_katalog` prioritas tertinggi
-- Mode operasional bukan otorisasi; Express wajib memvalidasi akses staf.
+Kirim `pesan`, riwayat percakapan, dan opsional katalog/harga serta hasil prediksi dari Express.
+Layanan stateless; `konteks_katalog` diprioritaskan untuk harga. Prediksi bukan stok aktual.
+Tanpa Gemini, jawaban memakai aturan atau konteks RAG; layanan belum diinisialisasi menghasilkan 503.
+Express wajib memvalidasi akses mode operasional dan menangani `butuh_handoff_admin=true`.
+Keluaran bebas Gemini belum memiliki validator fakta menyeluruh. Wajib `X-API-Key`.
     """,
     responses={
         **ERROR_RESPONSES,

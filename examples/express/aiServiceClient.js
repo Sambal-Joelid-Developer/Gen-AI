@@ -1,4 +1,5 @@
 // Node.js 18+, ESM. CommonJS: await import('./aiServiceClient.js').
+// AI_SERVICE_URL=https://hafourenai-sambal-joelid-ai.hf.space (Hugging Face Spaces).
 export class AIServiceError extends Error {
   constructor(status, kode, pesan, rincian = null) {
     super(pesan);
