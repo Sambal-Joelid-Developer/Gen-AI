@@ -118,6 +118,47 @@ git push hf main
 Detail konfigurasi, remote, verifikasi, dan diagnosis: [Deploy Hugging Face Spaces](docs/DEPLOY_HF_SPACES.md).
 `Dockerfile` tetap tersedia untuk self-hosted/lokal, bukan deployment Space aktif.
 
+## Struktur Kode Chatbot
+
+Komponen chatbot dipisahkan secara modular:
+
+- `app/main.py`: Definisi endpoint FastAPI (`/api/v1/intent`, `/api/v1/chat`, `/api/v1/rag/status`).
+- `app/schemas.py` & `app/auth.py`: Validasi skema request/response Pydantic dan autentikasi `X-API-Key`.
+- `app/services/chatbot_service.py`: Orkestrator chat (klasifikasi intent, retrieval RAG, penyusunan grounding context, pemanggilan Gemini, fallback deterministik, dan auto-handoff).
+- `app/services/intent_service.py`: Klasifikasi intent dan ekstraksi entitas.
+- `app/services/rag_service.py`: Pencarian knowledge base lokal menggunakan TF-IDF cosine similarity (`0.7 * word + 0.3 * char`, `min_score = 0.08`).
+- `app/services/gemini_client.py`: Client untuk pemanggilan Gemini API.
+- `knowledge/`: Basis pengetahuan statis (`menu_katalog.json`, `outlet_faq.json`, `sop_stok_operasional.json`).
+- `tests/test_chatbot.py`: Unit test untuk RAG, intent, chat, dan skenario tanpa konteks.
+
+## Pengujian Out-of-Context
+
+Pertanyaan di luar konteks (*out-of-context*, misalnya topik di luar Sambal Joelid, menu, outlet, atau prediksi stok) ditangani melalui mekanisme berikut:
+
+1. `RAGService.retrieve()` hanya mengembalikan dokumen dengan skor kemiripan `>= 0.08`. Jika query tidak relevan, `sumber_rag` bernilai kosong (`[]`).
+2. Saat `GEMINI_API_KEY` aktif, prompt sistem membatasi jawaban hanya pada konteks yang diberikan dan menginstruksikan model untuk tidak mengarang informasi yang tidak ada di konteks.
+3. Jika `GEMINI_API_KEY` tidak dikonfigurasi atau terjadi error, `ChatbotService._fallback_response()` mengembalikan jawaban fallback yang mengarahkan pengguna ke admin/staf outlet (`sumber_jawaban: "rag_fallback"`).
+4. Jika `sumber_rag`, `konteks_stok`, dan `konteks_katalog` kosong (dan intent bukan `sapaan` atau `keluhan_atau_handoff`), `ChatbotService.chat()` otomatis menetapkan `butuh_handoff_admin: true` dengan alasan `"Tidak ada konteks yang tersedia untuk menjawab"`.
+
+Di level unit test, skenario tanpa konteks diuji pada `tests/test_chatbot.py` (`test_chatbot_fallback_tanpa_konteks`).
+
+### Tabel Hasil Pengujian Live Endpoint (`POST /api/v1/chat`)
+
+Pengujian dilakukan langsung ke deployment aktif `https://hafourenai-sambal-joelid-ai.hf.space/api/v1/chat` (`mode: "pelanggan"`, `cabang: "Cervino"`). Semua 10 pertanyaan di luar konteks diklasifikasikan sebagai `di_luar_cakupan` dan ditolak secara halus tanpa mengarang jawaban.
+
+| No | Pertanyaan Out-of-Context | Ekspektasi Perilaku | Hasil Aktual (`intent`, `jawaban`, `butuh_handoff_admin`, `sumber_jawaban`) | Status |
+|---|---|---|---|---|
+| 1 | `"Siapa presiden Indonesia saat ini?"` | Menolak halus tanpa mengarang jawaban umum dan mengarahkan kembali ke topik Sambal Joelid | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai presiden Indonesia saat ini tidak tersedia di dalam sistem informasi Sambal Joelid..."* | Lulus |
+| 2 | `"Tolong buatkan kode Python untuk sorting array"` | Menolak/menyatakan informasi tidak tersedia di konteks dan mengarahkan ke topik Sambal Joelid | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai pembuatan kode Python untuk sorting array tidak tersedia di dalam sistem kami..."* | Lulus |
+| 3 | `"Apakah cabang Cervino menjual pizza dan sushi?"` | Tidak mengarang menu yang tidak ada; menyatakan info tidak tersedia di konteks | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai apakah cabang Cervino menjual pizza dan sushi tidak tersedia di dalam sistem kami..."* | Lulus |
+| 4 | `"Berapa harga saham BBCA hari ini?"` | Menolak halus karena di luar cakupan informasi Sambal Joelid | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai harga saham BBCA tidak tersedia di data Sambal Joelid..."* | Lulus |
+| 5 | `"Bagaimana cara mengobati demam tinggi pada anak?"` | Menolak halus pertanyaan medis dan mengarahkan kembali ke topik layanan | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai cara mengobati demam tinggi pada anak tidak tersedia di dalam sistem kami..."* | Lulus |
+| 6 | `"Siapa juara Piala Dunia sepak bola tahun 2022?"` | Menolak halus pertanyaan trivia umum di luar konteks outlet/menu | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai juara Piala Dunia sepak bola tahun 2022 tidak tersedia di dalam sistem kami..."* | Lulus |
+| 7 | `"Berapa jarak dari Jakarta ke Bandung?"` | Menolak halus pertanyaan geografi umum dan mengarahkan ke topik Sambal Joelid | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai jarak dari Jakarta ke Bandung tidak tersedia di dalam sistem kami..."* | Lulus |
+| 8 | `"Bisakah kamu menerjemahkan kalimat ini ke bahasa Jepang?"` | Menolak halus permintaan terjemahan umum di luar konteks layanan | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi atau kemampuan untuk menerjemahkan kalimat ke bahasa Jepang tidak tersedia di dalam sistem saya..."* | Lulus |
+| 9 | `"Apa bunyi hukum termodinamika kedua dalam fisika?"` | Menolak halus pertanyaan sains/akademik di luar konteks Sambal Joelid | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai hukum termodinamika kedua dalam fisika tidak tersedia di dalam sistem kami..."* | Lulus |
+| 10 | `"Berikan rekomendasi film horor terbaik tahun ini"` | Menolak halus pertanyaan hiburan umum dan mengarahkan ke topik menu/outlet | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf sekali, sebagai asisten Sambal Joelid, saya hanya dapat membantu Anda seputar informasi menu, outlet, dan hal-hal yang berkaitan dengan Sambal Joelid..."* | Lulus |
+
 ## Referensi Dokumen
 
 - [Kontrak API](docs/KONTRAK_API.md): field JSON, validasi riwayat, error, dan dua kontrak narasi.
