@@ -159,6 +159,36 @@ Pengujian dilakukan langsung ke deployment aktif `https://hafourenai-sambal-joel
 | 9 | `"Apa bunyi hukum termodinamika kedua dalam fisika?"` | Menolak halus pertanyaan sains/akademik di luar konteks Sambal Joelid | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf, informasi mengenai hukum termodinamika kedua dalam fisika tidak tersedia di dalam sistem kami..."* | Lulus |
 | 10 | `"Berikan rekomendasi film horor terbaik tahun ini"` | Menolak halus pertanyaan hiburan umum dan mengarahkan ke topik menu/outlet | `intent: "di_luar_cakupan"`, `butuh_handoff_admin: false`, `sumber_jawaban: "gemini_rag"` (`gemini-3.5-flash-lite`). Jawaban: *"Mohon maaf sekali, sebagai asisten Sambal Joelid, saya hanya dapat membantu Anda seputar informasi menu, outlet, dan hal-hal yang berkaitan dengan Sambal Joelid..."* | Lulus |
 
+## Sumber Data, API, dan Library
+
+### Data
+| Data | Sumber | Penggunaan |
+|---|---|---|
+| Pemakaian stok harian Cabang Cervino (Mei–Okt 2026) | Data operasional UMKM Sambal Joelid, diolah tim Data Science: [Data-Science-Specialist](https://github.com/Sambal-Joelid-Developer/Data-Science-Specialist) (`streamlit/data/master_cervino_long.csv`) | Melatih dan menguji model prediksi stok. Latih Juni–September, uji Oktober 2026 (hanya data asli). |
+| Data sintetis (`is_synthetic`) | Dibuat tim Data Science untuk mengisi hari yang kosong | Data latih tambahan. Pengaruhnya belum terbukti (lihat [Evaluasi model](docs/MODEL.md)). |
+| Kalender libur nasional Indonesia | Library `holidays` | Fitur kalender model. |
+| Knowledge base chatbot | `knowledge/*.json` (katalog menu, FAQ outlet, SOP stok), disusun tim dari informasi usaha | Sumber retrieval RAG chatbot. |
+
+### API pihak ketiga
+| Layanan | Model | Fungsi |
+|---|---|---|
+| Google Gemini API (`google-genai`) | `gemini-3.5-flash-lite` | Narasi saran stok dan jawaban chatbot. Memakai template atau aturan bila Gemini tidak tersedia atau jawabannya ditolak. |
+
+### Library utama
+| Library | Versi | Fungsi |
+|---|---|---|
+| FastAPI, Uvicorn, Pydantic | >=0.115, >=0.30, >=2.7 | REST API dan validasi |
+| pandas, numpy | 2.2.3, 2.1.3 | Pengolahan data |
+| scikit-learn | 1.6.1 | Random Forest, ExtraTrees, TF-IDF retrieval |
+| LightGBM | 4.6.0 | Model prediksi dan kuantil |
+| holidays | 0.110 | Fitur libur nasional |
+| joblib | >=1.4 | Memuat model |
+| python-dotenv | >=1.0 | Konfigurasi `.env` |
+| pytest, httpx | >=8, >=0.27 | Pengujian |
+| Gradio (SDK Hugging Face Spaces) | mengikuti Space | Halaman status `/ui` |
+
+Daftar lengkap dan versi: `requirements.txt` dan `requirements-dev.txt`.
+
 ## Referensi Dokumen
 
 - [Kontrak API](docs/KONTRAK_API.md): field JSON, validasi riwayat, error, dan dua kontrak narasi.
